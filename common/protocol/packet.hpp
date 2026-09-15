@@ -51,16 +51,24 @@ namespace kcftp {
         Address sender_address;   // 6 bytes  — MAC de origem
     };
 
+    struct FrameSync {
+        static constexpr StartMark START_MARK_VALUE = 0x7E; // Inicia com 01111110
+
+        Preamble preamble;        // 17 bytes — acordar receptor / sincronizar quadro
+        StartMark start_mark;     // 1 byte   — delimita fim do preâmbulo
+    };
+
     class Packet {
         public:
             static constexpr std::size_t DATA_MIN = 45; // Tamanho mínimo de 45 bytes por pacote
             static constexpr std::size_t DATA_MAX = 117; // Máximo de 117 bytes por pacote
-            static constexpr std::size_t HEADER_SIZE = 33; // Soma de todas as partes do pacote NO FIO antes de Data
-            static constexpr uint8_t START_MARK_VALUE = 0x7E; // Inicia com 01111110
+            static constexpr std::size_t FRAMESYNC_SIZE = 18; // Qnt bytes de sincronização e quadro
+            static constexpr std::size_t HEADER_SIZE = 15; // Qnt bytes depois do FrameSync e antes de Data (sequence e type dividem 1 byte)
+            static constexpr std::size_t CRC_SIZE = 1; // Qnt bytes do CRC
+            static constexpr std::size_t MAX_PACKET_SIZE = FRAMESYNC_SIZE + HEADER_SIZE + DATA_MAX + CRC_SIZE; // Tamanho máximo do pacote
             static constexpr uint8_t PACKET_TYPES_COUNT = 13; // Número de tipos de pacote suportados
 
-            Preamble preamble;        // 17 bytes — acordar receptor / sincronizar quadro
-            StartMark start_mark;     // 1 byte   — delimita fim do preâmbulo
+            FrameSync frame_sync;     // 18 bytes — preâmbulo + marcador de início de quadro
             Addresses addresses;      // 12 bytes — endereços de destino e origem
             Size size;                // 2 bytes  — bytes válidos em "data"
             Sequence sequence;        // 1 byte (4 bits baixos)   — nº de sequência do pacote
@@ -69,9 +77,9 @@ namespace kcftp {
             CRC crc;                  // 1 byte (4 bits baixos)   — integridade
 
             // Construtor que inicializa todos os campos do pacote, deve vir dos dados do fio passados ao parser
-            Packet(Preamble preamble_, StartMark start_mark_, Addresses addresses_, Size size_,
+            Packet(FrameSync frame_sync_, Addresses addresses_, Size size_,
                         Sequence sequence_, PacketType type_, Data data_, CRC crc_) :
-                preamble(preamble_), start_mark(start_mark_), addresses(addresses_), size(size_),
+                frame_sync(frame_sync_), addresses(addresses_), size(size_),
                 sequence(sequence_), type(type_), data(data_), crc(crc_) {
 
                 // No futuro melhorar a mensagem de resposta talvez
