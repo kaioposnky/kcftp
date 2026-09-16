@@ -49,6 +49,8 @@ namespace kcftp {
     struct Addresses {
         Address receiver_address; // 6 bytes  — MAC de destino
         Address sender_address;   // 6 bytes  — MAC de origem
+
+        Addresses(Address receiver, Address sender) : receiver_address(receiver), sender_address(sender) {}
     };
 
     struct FrameSync {
@@ -56,6 +58,8 @@ namespace kcftp {
 
         Preamble preamble;        // 17 bytes — acordar receptor / sincronizar quadro
         StartMark start_mark;     // 1 byte   — delimita fim do preâmbulo
+
+        FrameSync(Preamble preamble_, StartMark start_mark_) : preamble(preamble_), start_mark(start_mark_) {}
     };
 
     class Packet {
@@ -66,6 +70,7 @@ namespace kcftp {
             static constexpr std::size_t HEADER_SIZE = 15; // Qnt bytes depois do FrameSync e antes de Data (sequence e type dividem 1 byte)
             static constexpr std::size_t CRC_SIZE = 1; // Qnt bytes do CRC
             static constexpr std::size_t MAX_PACKET_SIZE = FRAMESYNC_SIZE + HEADER_SIZE + DATA_MAX + CRC_SIZE; // Tamanho máximo do pacote
+            static constexpr std::size_t MIN_PACKET_SIZE = FRAMESYNC_SIZE + HEADER_SIZE + DATA_MIN + CRC_SIZE; // Tamanho mínimo do pacote
             static constexpr uint8_t PACKET_TYPES_COUNT = 13; // Número de tipos de pacote suportados
 
             FrameSync frame_sync;     // 18 bytes — preâmbulo + marcador de início de quadro
