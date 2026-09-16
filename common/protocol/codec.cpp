@@ -64,6 +64,68 @@ namespace codec {
     }
 
     Packet deserializePacket(const std::byte* input, std::size_t length){
-        throw std::runtime_error("deserialize not implemented");
+        using std::byte;
+        using std::size_t;
+
+        // Garante que o buffer tenha o tamanho correto para um pacote
+        if (length < Packet::MIN_PACKET_SIZE) throw std::runtime_error("Buffer insuficiente para serializar o pacote!");
+        if (length > Packet::MAX_PACKET_SIZE) throw std::runtime_error("Buffer excede o tamanho máximo do pacote!");
+
+        size_t cursor = 0; // posição atual no buffer de input
+
+        // 1 de 9: Preamble
+        kcftp::Preamble preamble;
+        for (size_t i = 0; i < preamble.size(); i++){
+            preamble[i] = input[cursor++];
+        }
+
+        // 2 de 9: Start_Mark
+        kcftp::StartMark start_mark = static_cast<kcftp::StartMark>(input[cursor++]);
+
+        // 3 de 9: Origin Address
+        kcftp::Address sender_address;
+        for (std::size_t i = 0; i < sender_address.size(); i++) {
+            sender_address[i] = static_cast<uint8_t>(input[cursor++]);
+        }
+
+        // 4 de 9: Destiny Address
+        kcftp::Address receiver_address;
+        for (std::size_t i = 0; i < receiver_address.size(); i++) {
+            receiver_address[i] = static_cast<uint8_t>(input[cursor++]);
+        }
+
+        // 5 de 9: Size
+        // 2 bytes: high (bits 15-8) e low (bits 7-0)
+        std::uint8_t high = static_cast<std::uint8_t>(input[cursor++]);
+        std::uint8_t low  = static_cast<std::uint8_t>(input[cursor++]);
+        kcftp::Size size = (static_cast<std::uint16_t>(high) << 8) | low;
+
+
+        // 6+7 de 9: Sequence e Type dividem o mesmo byte
+        uint8_t sequence_type_byte = static_cast<std::uint8_t>(input[cursor++]);
+        // 4 bits mais significativos para sequence, 4 bits menos significativos para type
+        kcftp::Sequence sequence = static_cast<kcftp::Sequence>(sequence_type_byte >> 4);
+        kcftp::PacketType type = static_cast<kcftp::PacketType>(sequence_type_byte & 0x0F);
+
+        // 8 de 9: Data
+        kcftp::Data data;
+        for (std::size_t i = 0; i < size; i++) {
+            data[i] = byte{input[cursor++]};
+        }
+
+        // 9 de 9: CRC
+        // CRC ocupa 4 bits, mas o byte é mascarado para usar apenas os 4 bits menos significativos
+        uint8_t crc_byte = static_cast<std::uint8_t>(input[cursor++]);
+        kcftp::CRC crc = static_cast<kcftp::CRC>(crc_byte & 0x0F);
+
+        // Monta FrameSync e Addresses para criar o pacote
+        kcftp::FrameSync frame_sync(preamble, start_mark);
+        kcftp::Addresses addresses(sender_address, receiver_address);
+
+        // Preenche os dados do pacote
+        kcftp::Packet packet(frame_sync, addresses, size, sequence, type, data, crc);
+
+        return packet;
+
     }
 }
