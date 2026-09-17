@@ -16,9 +16,7 @@ namespace kcftp {
         END_TRANSMISSION,   // Fecha a sessão
 
         LS,  // Lista arquivos do diretório remoto atual
-        LLS, // Lista arquivos do diretório local (executado no próprio cliente)
         CD,  // Muda o diretório remoto atual
-        LCD, // Muda o diretório local (executado no próprio cliente)
         GET, // Baixa arquivo: remetente envia, receptor recebe
         PUT, // Envia arquivo: remetente transmite, receptor grava
 
