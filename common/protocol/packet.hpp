@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstddef>
 #include <stdexcept>
+#include <vector>
 
 namespace kcftp {
     enum class PacketType : uint8_t {
@@ -129,16 +130,11 @@ namespace kcftp {
             }
 
             // Implementar todas as validações necessárias
-            bool valid() const {
-                return validCRCValue() && validSequence() && validDataSize() && validType();
+            bool valid() {
+                return validateCRC() && validSequence() && validDataSize() && validType();
             }
 
         private:
-
-            // Validar CRC do pacote
-            bool validCRCValue() const {
-                return crc <= 15; // É válido se usa apenas os 4 bits menos significativos
-            }
 
             // Validar valor de sequência do pacote
             bool validSequence() const {
@@ -160,6 +156,53 @@ namespace kcftp {
                 // Valida se o tipo do pacote é um valor válido (0-PACKET_TYPES_COUNT)
                 return static_cast<uint8_t>(type) < PACKET_TYPES_COUNT;
             }
+
+            // Validar CRC do pacote
+            bool validateCRC(){
+                auto calculated_crc = getCRC();
+                uint8_t b1_calc_amount = 0;
+
+                // conta a quantidade de bits 1 no crc calculado
+                while (calculated_crc > 0) {
+                    calculated_crc &= (calculated_crc-1);
+                    b1_calc_amount++;
+                }
+
+                uint8_t b1_this_amount = 0;
+                // conta a quantidade de bits 1 no crc do pacote
+                while (crc > 0) {
+                    crc &= (crc-1);
+                    b1_this_amount++;
+                }
+
+                if (b1_calc_amount % 2 != b1_this_amount % 2){
+                    return false;
+                }
+                return true;
+            }
+
+            CRC getCRC(){
+                int crc = 0;
+                for(int i = 0; i < size; i++){
+
+                    uint8_t data_val = static_cast<uint8_t>(data[i]);
+
+                    // Obter 4 bits high e low do data e
+                    // salvar no low de 2 bytes separados
+                    uint8_t low = data_val & 0x0F;
+                    uint8_t high = (data_val >> 4) & 0x0F;
+
+                    // Operação ^= é um XOR
+                    // Faço XOR do valor atual do CRC,
+                    // que atualiza o resultado da paridade
+                    // a cada iteração do loop
+                    crc ^= low;
+                    crc ^= high;
+                };
+
+                return crc;
+            }
+
     };
 
 }
