@@ -8,20 +8,20 @@ namespace codec {
         using std::byte;
         using std::size_t;
 
-        size_t total = Packet::FRAMESYNC_SIZE + Packet::HEADER_SIZE + packet.size + Packet::CRC_SIZE;
+        size_t total = Packet::HEADER_SIZE + packet.size + Packet::CRC_SIZE;
 
         if (capacity < total) throw std::runtime_error("Buffer insuficiente para serializar o pacote!");
 
         size_t cursor = 0; // posição atual no buffer de saída
 
         // 1 de 9: Preamble
-        kcftp::Preamble preamble = packet.frame_sync.preamble;
+        kcftp::Preamble preamble = kcftp::FrameSync::preamble;
         for (size_t i = 0; i < preamble.size(); i++){
             output[cursor++] = byte{preamble[i]};
         }
 
         // 2 de 9: Start_Mark
-        kcftp::StartMark start_mark = packet.frame_sync.start_mark;
+        kcftp::StartMark start_mark = kcftp::FrameSync::start_mark;
         output[cursor++] = byte{start_mark};
 
         // 3 de 9: Origin Address
@@ -119,11 +119,10 @@ namespace codec {
         kcftp::CRC crc = static_cast<kcftp::CRC>(crc_byte & 0x0F);
 
         // Monta FrameSync e Addresses para criar o pacote
-        kcftp::FrameSync frame_sync(preamble, start_mark);
         kcftp::Addresses addresses(sender_address, receiver_address);
 
         // Preenche os dados do pacote
-        kcftp::Packet packet(frame_sync, addresses, size, sequence, type, data, crc);
+        kcftp::Packet packet(addresses, size, sequence, type, data, crc);
 
         return packet;
 
