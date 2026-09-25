@@ -9,7 +9,7 @@ namespace codec {
     /**
      * @brief Converte um Packet em bytes prontos para transmissão
      *
-     * Ordem no fio: preamble(17) + start_mark(1) + MACs(12) + size(2, big-endian)
+     * Ordem no fio: MACs(12) + size(2, big-endian)
      * + sequence/type(1) + data(size bytes) + crc(1). O padding de "data" nao vai
      *
      * @param packet   Pacote a ser serializado
@@ -28,8 +28,8 @@ namespace codec {
      * @param input  Buffer com o pacote cru em bytes
      * @param length Tamanho do array do buffer de "input"
      * @return Packet com todos os campos preenchidos
-     * @throws std::runtime_error se o pacote for malformado (curto, start_mark
-     *         errado, tipo ou size inválidos)
+     * @throws std::runtime_error se o pacote for malformado (curto, crc inválido,
+     * size inválido)
      */
     Packet deserializePacket(const std::byte* input, std::size_t length);
 }
