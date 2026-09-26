@@ -1,14 +1,13 @@
-#include "codec.hpp"
-#include "packet.hpp"
+#include "packetcodec.hpp"
+#include "../protocol/packet.hpp"
 #include <cstdint>
 
-namespace codec {
-
-    std::size_t serializePacket(const Packet& packet, std::byte* output, std::size_t capacity){
+class PacketCodec : public IPacketCodec {
+    std::size_t serializePacket(const kcftp::Packet& packet, std::byte* output, std::size_t capacity) override {
         using std::byte;
         using std::size_t;
 
-        size_t total = Packet::HEADER_SIZE + packet.size + Packet::CRC_SIZE;
+        size_t total = kcftp::Packet::HEADER_SIZE + packet.size + kcftp::Packet::CRC_SIZE;
 
         if (capacity < total) throw std::runtime_error("Buffer insuficiente para serializar o pacote!");
 
@@ -63,13 +62,24 @@ namespace codec {
         return cursor;
     }
 
-    Packet deserializePacket(const std::byte* input, std::size_t length){
+    /**
+     * @brief Converte bytes recebidos da transmissão em um objeto Packet
+     *
+     * "length" e o retorno do recvfrom, ja checado como nao-negativo
+     *
+     * @param input  Buffer com o pacote cru em bytes
+     * @param length Tamanho do array do buffer de "input"
+     * @return Packet com todos os campos preenchidos
+     * @throws std::runtime_error se o pacote for malformado (curto, crc inválido,
+     * size inválido)
+     */
+    kcftp::Packet deserializePacket(const std::byte* input, std::size_t length) override {
         using std::byte;
         using std::size_t;
 
         // Garante que o buffer tenha o tamanho correto para um pacote
-        if (length < Packet::MIN_PACKET_SIZE) throw std::runtime_error("Buffer insuficiente para serializar o pacote!");
-        if (length > Packet::MAX_PACKET_SIZE) throw std::runtime_error("Buffer excede o tamanho máximo do pacote!");
+        if (length < kcftp::Packet::MIN_PACKET_SIZE) throw std::runtime_error("Buffer insuficiente para serializar o pacote!");
+        if (length > kcftp::Packet::MAX_PACKET_SIZE) throw std::runtime_error("Buffer excede o tamanho máximo do pacote!");
 
         size_t cursor = 0; // posição atual no buffer de input
 
@@ -118,4 +128,4 @@ namespace codec {
         return packet;
 
     }
-}
+};
