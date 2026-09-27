@@ -4,205 +4,205 @@
 #include <cstdint>
 #include <cstddef>
 #include <stdexcept>
-#include <vector>
 
 namespace kcftp {
-    enum class PacketType : uint8_t {
-        ACK,  // Confirmação: receptor confirma recebimento do pacote esperado
-        NACK, // Confirmação negativa: pede retransmissão do pacote esperado
-        ERROR, // Erro do protocolo: pacote inválido, CRC errado, estado inesperado
-        OK,   // Resposta genérica de sucesso a um comando
 
-        START_TRANSMISSION, // Abre a sessão
-        END_TRANSMISSION,   // Fecha a sessão
+enum class PacketType : uint8_t {
+    ACK,  // Confirmação: receptor confirma recebimento do pacote esperado
+    NACK, // Confirmação negativa: pede retransmissão do pacote esperado
+    ERROR, // Erro do protocolo: pacote inválido, CRC errado, estado inesperado
+    OK,   // Resposta genérica de sucesso a um comando
 
-        LS,  // Lista arquivos do diretório remoto atual
-        CD,  // Muda o diretório remoto atual
-        GET, // Baixa arquivo: remetente envia, receptor recebe
-        PUT, // Envia arquivo: remetente transmite, receptor grava
+    START_TRANSMISSION, // Abre a sessão
+    END_TRANSMISSION,   // Fecha a sessão
 
-        DATA // Payload da transmissão: pedaço do arquivo em transito
-    };
+    LS,  // Lista arquivos do diretório remoto atual
+    CD,  // Muda o diretório remoto atual
+    GET, // Baixa arquivo: remetente envia, receptor recebe
+    PUT, // Envia arquivo: remetente transmite, receptor grava
 
-    // Endereço MAC do host: 6 bytes.
-    using Address = std::array<uint8_t, 6>;
+    DATA // Payload da transmissão: pedaço do arquivo em transito
+};
 
-    // Payload de dados: 117 bytes fixos; transmissões menores preenchem
-    using Data = std::array<std::byte, 117>;
+// Endereço MAC do host: 6 bytes.
+using Address = std::array<uint8_t, 6>;
 
-    // Preâmbulo: 17 bytes delimitam início de quadro
-    using Preamble = std::array<std::byte, 17>;
+// Payload de dados: 117 bytes fixos; transmissões menores preenchem
+using Data = std::array<std::byte, 117>;
 
-    // Tamanho do payload: 2 bytes (uint16_t, 45 a 117 no DATA)
-    using Size = uint16_t;
+// Preâmbulo: 17 bytes delimitam início de quadro
+using Preamble = std::array<std::byte, 17>;
 
-    // Marcador de início de quadro: 1 byte
-    using StartMark = uint8_t;
+// Tamanho do payload: 2 bytes (uint16_t, 45 a 117 no DATA)
+using Size = uint16_t;
 
-    // Número de sequência: 4 bits
-    using Sequence = uint8_t;
+// Marcador de início de quadro: 1 byte
+using StartMark = uint8_t;
 
-    // CRC de 4 bits: checagem de integridade do pacote
-    using CRC = uint8_t;
+// Número de sequência: 4 bits
+using Sequence = uint8_t;
 
-    struct Addresses {
-        Address receiver_address; // 6 bytes  — MAC de destino
-        Address sender_address;   // 6 bytes  — MAC de origem
+// CRC de 4 bytes: checagem de integridade do pacote
+using CRC = uint8_t;
 
-        Addresses(Address receiver, Address sender) : receiver_address(receiver), sender_address(sender) {}
-    };
+struct Addresses {
+    Address receiver_address; // 6 bytes  — MAC de destino
+    Address sender_address;   // 6 bytes  — MAC de origem
 
-    struct FrameSync { // 18 bytes — preâmbulo + marcador de início de quadro
-        static constexpr Preamble preamble{};        // 17 bytes com 0 — acordar receptor / sincronizar quadro
-        static constexpr StartMark start_mark = 0x7E;     // 1 byte Inicia com 01111110  — delimita fim do preâmbulo
-    };
+    Addresses(Address receiver, Address sender) : receiver_address(receiver), sender_address(sender) {}
+};
 
-    class Packet {
-        public:
-            static constexpr std::size_t DATA_MIN = 45; // Tamanho mínimo de 45 bytes por pacote
-            static constexpr std::size_t DATA_MAX = 117; // Máximo de 117 bytes por pacote
-            static constexpr std::size_t HEADER_SIZE = 15; // Qnt bytes depois do FrameSync e antes de Data (sequence e type dividem 1 byte)
-            static constexpr std::size_t CRC_SIZE = 1; // Qnt bytes do CRC
-            static constexpr std::size_t MAX_PACKET_SIZE = HEADER_SIZE + DATA_MAX + CRC_SIZE; // Tamanho máximo do pacote
-            static constexpr std::size_t MIN_PACKET_SIZE = HEADER_SIZE + DATA_MIN + CRC_SIZE; // Tamanho mínimo do pacote
-            static constexpr uint8_t PACKET_TYPES_COUNT = 11; // Número de tipos de pacote suportados
+struct FrameSync { // 18 bytes — preâmbulo + marcador de início de quadro
+    static constexpr Preamble preamble{};        // 17 bytes com 0 — acordar receptor / sincronizar quadro
+    static constexpr StartMark start_mark = 0x7E;     // 1 byte Inicia com 01111110  — delimita fim do preâmbulo
+};
 
-            Addresses addresses;      // 12 bytes — endereços de destino e origem
-            Size size;                // 2 bytes  — bytes válidos em "data"
-            Sequence sequence;        // 1 byte (4 bits baixos)   — nº de sequência do pacote
-            PacketType type;          // 1 byte (4 bits baixos)   — tipo
-            Data data;                // 45-117   — payload (completar com padding)
-            CRC crc;                  // 1 byte (4 bits baixos)   — integridade
+class Packet {
+    public:
+        static constexpr std::size_t DATA_MIN = 45; // Tamanho mínimo de 45 bytes por pacote
+        static constexpr std::size_t DATA_MAX = 117; // Máximo de 117 bytes por pacote
+        static constexpr std::size_t HEADER_SIZE = 15; // Qnt bytes depois do FrameSync e antes de Data (sequence e type dividem 1 byte)
+        static constexpr std::size_t CRC_SIZE = 1; // Qnt bytes do CRC
+        static constexpr std::size_t MAX_PACKET_SIZE = HEADER_SIZE + DATA_MAX + CRC_SIZE; // Tamanho máximo do pacote
+        static constexpr std::size_t MIN_PACKET_SIZE = HEADER_SIZE + DATA_MIN + CRC_SIZE; // Tamanho mínimo do pacote
+        static constexpr uint8_t PACKET_TYPES_COUNT = 11; // Número de tipos de pacote suportados
 
-            // Construtor que inicializa todos os campos do pacote, deve vir dos dados do fio passados ao parser
-            Packet(Addresses addresses_, Size size_,
-                        Sequence sequence_, PacketType type_, Data data_, CRC crc_) :
-                addresses(addresses_), size(size_),
-                sequence(sequence_), type(type_), data(data_), crc(crc_) {
+        Addresses addresses;      // 12 bytes — endereços de destino e origem
+        Size size;                // 2 bytes  — bytes válidos em "data"
+        Sequence sequence;        // 1 byte (4 bits baixos)   — nº de sequência do pacote
+        PacketType type;          // 1 byte (4 bits baixos)   — tipo
+        Data data;                // 45-117   — payload (completar com padding)
+        CRC crc;                  // 1 byte (4 bits baixos)   — integridade
 
-                // No futuro melhorar a mensagem de resposta talvez
-                if (!this->valid()) {
-                    throw std::runtime_error("Invalid packet!");
-                }
+        // Construtor que inicializa todos os campos do pacote, deve vir dos dados do fio passados ao parser
+        Packet(Addresses addresses_, Size size_,
+                    Sequence sequence_, PacketType type_, Data data_, CRC crc_) :
+            addresses(addresses_), size(size_),
+            sequence(sequence_), type(type_), data(data_), crc(crc_) {
 
+            // No futuro melhorar a mensagem de resposta talvez
+            if (!this->valid()) {
+                throw std::runtime_error("Invalid packet!");
             }
 
-            // Métodos para direcionar para lógica de funcionamento específica separada por
-            // categorias de pacotes, comandos, controles e se esperam dados do transmissor
-            // LS, CD, GET, PUT
-            bool isCommand() const {
-                switch (type) {
-                    case PacketType::LS:
-                    case PacketType::CD:
-                    case PacketType::GET:
-                    case PacketType::PUT:
-                        return true;
-                    default:
-                        return false;
-                }
-            }
+        }
 
-            // ACK, NACK, OK, ERROR
-            bool isControl() const {
-                switch (type) {
-                    case PacketType::ACK:
-                    case PacketType::NACK:
-                    case PacketType::OK:
-                    case PacketType::ERROR:
-                        return true;
-                    default:
-                        return false;
-                }
-            }
-
-            // GET, PUT, DATA, LS, CD
-            bool expectsData() const {
-                switch (type) {
-                    case PacketType::GET:
-                    case PacketType::PUT:
-                    case PacketType::DATA:
-                    case PacketType::LS:
-                    case PacketType::CD:
-                        return true;
-                    default:
-                        return false;
-                }
-            }
-
-            // Implementar todas as validações necessárias
-            bool valid() {
-                return validateCRC() && validSequence() && validDataSize() && validType();
-            }
-
-        private:
-
-            // Validar valor de sequência do pacote
-            bool validSequence() const {
-                return sequence <= 15; // É válido se usa apenas os 4 bits menos significativos
-            }
-
-            // Validar tamanho de dados do pacote
-            bool validDataSize() const {
-                // Se o pacote espera dados, o tamanho deve estar entre DATA_MIN e DATA_MAX
-                if (this->expectsData()) {
-                    return (size >= DATA_MIN && size <= DATA_MAX);
-                }
-                // Se não espera dados, o tamanho deve ser 0
-                return size == 0;
-            }
-
-            // Validar tipo do pacote
-            bool validType() const {
-                // Valida se o tipo do pacote é um valor válido (0-PACKET_TYPES_COUNT)
-                return static_cast<uint8_t>(type) < PACKET_TYPES_COUNT;
-            }
-
-            // Validar CRC do pacote
-            bool validateCRC(){
-                auto calculated_crc = getCRC();
-                uint8_t b1_calc_amount = 0;
-
-                // conta a quantidade de bits 1 no crc calculado
-                while (calculated_crc > 0) {
-                    calculated_crc &= (calculated_crc-1);
-                    b1_calc_amount++;
-                }
-
-                uint8_t b1_this_amount = 0;
-                // conta a quantidade de bits 1 no crc do pacote
-                while (crc > 0) {
-                    crc &= (crc-1);
-                    b1_this_amount++;
-                }
-
-                if (b1_calc_amount % 2 != b1_this_amount % 2){
+        // Métodos para direcionar para lógica de funcionamento específica separada por
+        // categorias de pacotes, comandos, controles e se esperam dados do transmissor
+        // LS, CD, GET, PUT
+        bool isCommand() const {
+            switch (type) {
+                case PacketType::LS:
+                case PacketType::CD:
+                case PacketType::GET:
+                case PacketType::PUT:
+                    return true;
+                default:
                     return false;
-                }
-                return true;
+            }
+        }
+
+        // ACK, NACK, OK, ERROR
+        bool isControl() const {
+            switch (type) {
+                case PacketType::ACK:
+                case PacketType::NACK:
+                case PacketType::OK:
+                case PacketType::ERROR:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        // GET, PUT, DATA, LS, CD
+        bool expectsData() const {
+            switch (type) {
+                case PacketType::GET:
+                case PacketType::PUT:
+                case PacketType::DATA:
+                case PacketType::LS:
+                case PacketType::CD:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        // Implementar todas as validações necessárias
+        bool valid() {
+            return validateCRC() && validSequence() && validDataSize() && validType();
+        }
+
+    private:
+
+        // Validar valor de sequência do pacote
+        bool validSequence() const {
+            return sequence <= 15; // É válido se usa apenas os 4 bits menos significativos
+        }
+
+        // Validar tamanho de dados do pacote
+        bool validDataSize() const {
+            // Se o pacote espera dados, o tamanho deve estar entre DATA_MIN e DATA_MAX
+            if (this->expectsData()) {
+                return (size >= DATA_MIN && size <= DATA_MAX);
+            }
+            // Se não espera dados, o tamanho deve ser 0
+            return size == 0;
+        }
+
+        // Validar tipo do pacote
+        bool validType() const {
+            // Valida se o tipo do pacote é um valor válido (0-PACKET_TYPES_COUNT)
+            return static_cast<uint8_t>(type) < PACKET_TYPES_COUNT;
+        }
+
+        // Validar CRC do pacote
+        bool validateCRC(){
+            auto calculated_crc = getCRC();
+            uint8_t b1_calc_amount = 0;
+
+            // conta a quantidade de bits 1 no crc calculado
+            while (calculated_crc > 0) {
+                calculated_crc &= (calculated_crc-1);
+                b1_calc_amount++;
             }
 
-            CRC getCRC(){
-                int crc = 0;
-                for(int i = 0; i < size; i++){
-
-                    uint8_t data_val = static_cast<uint8_t>(data[i]);
-
-                    // Obter 4 bits high e low do data e
-                    // salvar no low de 2 bytes separados
-                    uint8_t low = data_val & 0x0F;
-                    uint8_t high = (data_val >> 4) & 0x0F;
-
-                    // Operação ^= é um XOR
-                    // Faço XOR do valor atual do CRC,
-                    // que atualiza o resultado da paridade
-                    // a cada iteração do loop
-                    crc ^= low;
-                    crc ^= high;
-                };
-
-                return crc;
+            uint8_t b1_this_amount = 0;
+            // conta a quantidade de bits 1 no crc do pacote
+            while (crc > 0) {
+                crc &= (crc-1);
+                b1_this_amount++;
             }
 
-    };
+            if (b1_calc_amount % 2 != b1_this_amount % 2){
+                return false;
+            }
+            return true;
+        }
+
+        CRC getCRC(){
+            size_t calculated_crc = 0;
+            for(int i = 0; i < size; i++){
+
+                uint8_t data_val = static_cast<uint8_t>(data[i]);
+
+                // Obter 4 bits high e low do data e
+                // salvar no low de 2 bytes separados
+                uint8_t low = data_val & 0x0F;
+                uint8_t high = (data_val >> 4) & 0x0F;
+
+                // Operação ^= é um XOR
+                // Faço XOR do valor atual do CRC,
+                // que atualiza o resultado da paridade
+                // a cada iteração do loop
+                calculated_crc ^= low;
+                calculated_crc ^= high;
+            };
+
+            return calculated_crc;
+        }
+
+};
 
 }

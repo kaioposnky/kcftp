@@ -6,15 +6,16 @@
 #include <vector>
 #include <fstream>
 #include <filesystem>
-using namespace std;
+
+namespace kcftp {
 
 class File{
 
     private:
-        string path;
-        fstream stream;
-        size_t cached_size;
-        size_t cached_last_modification;
+        std::string path;
+        std::fstream stream;
+        std::size_t cached_size;
+        std::size_t cached_last_modification;
 
         /**
         * @brief Abre o stream binário de leitura e cacheia metadados do arquivo
@@ -22,34 +23,34 @@ class File{
         * @param file_path Caminho do arquivo a ser aberto
         * @throws std::runtime_error se o stream não puder ser aberto
         */
-        explicit File(string file_path)
+        explicit File(std::string file_path)
             : path(std::move(file_path)) {
 
-            const auto can_write = filesystem::status(path).permissions() & WRITE_PERMISSION;
+            const auto can_write = std::filesystem::status(path).permissions() & WRITE_PERMISSION;
 
             // Define o modo de abertura do stream com base nas permissões do arquivo
-            if (can_write != filesystem::perms::none) {
-                stream.open(path, ios::in | ios::out | ios::binary);
+            if (can_write != std::filesystem::perms::none) {
+                stream.open(path, std::ios::in | std::ios::out | std::ios::binary);
             } else {
-                stream.open(path, ios::in | ios::binary);
+                stream.open(path, std::ios::in | std::ios::binary);
             }
 
             if (!stream.is_open()) {
-                throw runtime_error("failed to open stream: " + path);
+                throw std::runtime_error("failed to open stream: " + path);
             }
 
-            cached_size = filesystem::file_size(path);
-            cached_last_modification = filesystem::last_write_time(path).time_since_epoch().count();
+            cached_size = std::filesystem::file_size(path);
+            cached_last_modification = std::filesystem::last_write_time(path).time_since_epoch().count();
         }
 
         // Códigos de permissão para leitura e escrita
-        static constexpr filesystem::perms READ_PERMISSION =
-            filesystem::perms::owner_read | filesystem::perms::group_read |
-            filesystem::perms::others_read;
+        static constexpr std::filesystem::perms READ_PERMISSION =
+            std::filesystem::perms::owner_read | std::filesystem::perms::group_read |
+            std::filesystem::perms::others_read;
 
-        static constexpr filesystem::perms WRITE_PERMISSION =
-            filesystem::perms::owner_write | filesystem::perms::group_write |
-            filesystem::perms::others_write;
+        static constexpr std::filesystem::perms WRITE_PERMISSION =
+            std::filesystem::perms::owner_write | std::filesystem::perms::group_write |
+            std::filesystem::perms::others_write;
 
         /**
         * @brief Checa se o arquivo tem pelo menos uma das permissões pedidas
@@ -58,10 +59,10 @@ class File{
         * @param action Nome da operação, usado na mensagem de erro
         * @throws std::runtime_error se nenhum dos bits estiver presente
         */
-        void check_permission(filesystem::perms permission, const char* action) const {
+        void check_permission(std::filesystem::perms permission, const char* action) const {
             // Pega as informações do arquivo e verifica se tem um das permissões necessárias
-            if ((filesystem::status(path).permissions() & permission) == filesystem::perms::none) {
-                throw runtime_error("file is not " + string(action) + ": " + path);
+            if ((std::filesystem::status(path).permissions() & permission) == std::filesystem::perms::none) {
+                throw std::runtime_error("file is not " + std::string(action) + ": " + path);
             }
         }
 
@@ -95,12 +96,12 @@ class File{
         * @throws std::runtime_error se o arquivo não existir, não for um arquivo
         * regular, ou falhar ao abrir o stream
         */
-        static File open(string& file_path) {
-            if (!filesystem::exists(file_path)) {
-                throw runtime_error("file not found " + file_path);
+        static File open(std::string& file_path) {
+            if (!std::filesystem::exists(file_path)) {
+                throw std::runtime_error("file not found " + file_path);
             }
-            if (!filesystem::is_regular_file(file_path)) {
-                throw runtime_error("file path is not a regular file: " + file_path);
+            if (!std::filesystem::is_regular_file(file_path)) {
+                throw std::runtime_error("file path is not a regular file: " + file_path);
             }
             return File(file_path);
         }
@@ -117,21 +118,21 @@ class File{
         * @throws std::runtime_error se o arquivo já existir (sem overwrite) ou se
         * não for possível abrir o stream de saída
         */
-        static File create(string& file_path, bool overwrite = false) {
+        static File create(std::string& file_path, bool overwrite = false) {
 
-            if (filesystem::exists(file_path) && !overwrite) {
-                throw runtime_error("file already exists: " + file_path);
+            if (std::filesystem::exists(file_path) && !overwrite) {
+                throw std::runtime_error("file already exists: " + file_path);
             }
 
             // Cria o diretório pai, se não existir.
-            auto parent_path = filesystem::path(file_path).parent_path();
+            auto parent_path = std::filesystem::path(file_path).parent_path();
             if (!parent_path.empty()) {
-                filesystem::create_directories(parent_path);
+                std::filesystem::create_directories(parent_path);
             }
 
-            ofstream output_stream(file_path, ios::binary);
+            std::ofstream output_stream(file_path, std::ios::binary);
             if (!output_stream.is_open()) {
-                throw runtime_error("failed to open output stream: " + file_path + " file is in use");
+                throw std::runtime_error("failed to open output stream: " + file_path + " file is in use");
             }
             output_stream.close();
 
@@ -146,11 +147,11 @@ class File{
         *
         * @return Tamanho do arquivo em bytes
         */
-        size_t getSize(){
+        std::size_t getSize(){
             // Atualiza o cached_size se o arquivo foi modificado, compara com informações do cache
-            size_t last_modification = filesystem::last_write_time(path).time_since_epoch().count();
+            std::size_t last_modification = std::filesystem::last_write_time(path).time_since_epoch().count();
             if (cached_last_modification != last_modification) {
-                cached_size = filesystem::file_size(path);
+                cached_size = std::filesystem::file_size(path);
                 cached_last_modification = last_modification;
             }
             return cached_size;
@@ -161,7 +162,7 @@ class File{
         *
         * @return Bytes lidos (vetor de tamanho igual ao arquivo)
         */
-        vector<char> read_bytes(){
+        std::vector<char> read_bytes(){
             return read_bytes(0, getSize());
         }
 
@@ -176,19 +177,19 @@ class File{
         * @throws std::runtime_error se start > end, se start > tamanho do arquivo,
         * ou se o stream não estiver aberto/posicionado
         */
-        vector<char> read_bytes(size_t start, size_t end){
+        std::vector<char> read_bytes(std::size_t start, std::size_t end){
 
             // Checa se o arquivo está com permissão de leitura
             check_read_permission();
 
             // Validações para start e end do arquivo
             if (start > end){
-                throw runtime_error("start must be less than or equal to end");
+                throw std::runtime_error("start must be less than or equal to end");
             }
 
             auto file_size = getSize();
             if (start > file_size){
-                throw runtime_error("start must be less than or equal to file size");
+                throw std::runtime_error("start must be less than or equal to file size");
             } else if (end > file_size){
                 end = file_size;
             }
@@ -196,18 +197,18 @@ class File{
             // stream de leitura do arquivo
 
             if (!stream.is_open() || !stream) {
-                throw runtime_error("Failed to open file: " + path);
+                throw std::runtime_error("Failed to open file: " + path);
             }
-            stream.seekg(start, ios::beg);
+            stream.seekg(start, std::ios::beg);
             if (!stream.is_open() || !stream) {
-                throw runtime_error("Failed to open file in position: "
-                    + to_string(start) + " - " + path);
+                throw std::runtime_error("Failed to open file in position: "
+                    + std::to_string(start) + " - " + path);
             }
 
             auto content_size = end - start;
 
             // Vetor do conteúdo do arquivo
-            vector<char> content(content_size);
+            std::vector<char> content(content_size);
 
             // Escreve o conteúdo do arquivo da posição start
             // com quantidade content_size (end-start) no
@@ -221,17 +222,17 @@ class File{
             return content;
         }
 
-        void write_bytes(vector<char>& content) {
+        void write_bytes(std::vector<char>& content) {
             write_bytes(0, content);
         }
 
-        void write_bytes(size_t start, vector<char>& content) {
+        void write_bytes(std::size_t start, std::vector<char>& content) {
 
             // Checa se o arquivo está com permissão de escrita
             check_write_permission();
 
             if (start > getSize()) {
-                throw runtime_error("start must be less than or equal to file size");
+                throw std::runtime_error("start must be less than or equal to file size");
             }
 
             // stream de escrita do arquivo iniciando na posição start
@@ -246,3 +247,5 @@ class File{
         }
 
 };
+
+}  // namespace kcftp

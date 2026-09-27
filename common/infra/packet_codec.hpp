@@ -1,7 +1,9 @@
 #pragma once
 
-#include "../protocol/packet.hpp"
+#include "common/protocol/packet.hpp"
 #include <cstddef>
+
+namespace kcftp {
 
 class IPacketCodec {
 
@@ -18,7 +20,7 @@ class IPacketCodec {
         * @return Qnt. bytes escritos
         * @throws std::runtime_error se capacity < (tamanho do pacote)
         */
-        virtual std::size_t serializePacket(const kcftp::Packet& packet, std::byte* output, std::size_t capacity);
+        virtual std::size_t serializePacket(const Packet& packet, std::byte* output, std::size_t capacity);
 
         /**
         * @brief Converte bytes recebidos da transmissão em um objeto Packet
@@ -31,5 +33,7 @@ class IPacketCodec {
         * @throws std::runtime_error se o pacote for malformado (curto, crc inválido,
         * size inválido)
         */
-        virtual kcftp::Packet deserializePacket(const std::byte* input, std::size_t length);
+        virtual Packet deserializePacket(const std::byte* input, std::size_t length);
 };
+
+}  // namespace kcftp
