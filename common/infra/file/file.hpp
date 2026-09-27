@@ -12,7 +12,6 @@ class File{
 
     private:
         string path;
-        string filename;
         fstream stream;
         size_t cached_size;
         size_t cached_last_modification;
@@ -24,9 +23,16 @@ class File{
         * @throws std::runtime_error se o stream não puder ser aberto
         */
         explicit File(string file_path)
-            : path(std::move(file_path)),
-            // Stream de input e output que lê e escreve no arquivo em binário
-                stream(path, ios::in | ios::out | ios::binary) {
+            : path(std::move(file_path)) {
+
+            const auto can_write = filesystem::status(path).permissions() & WRITE_PERMISSION;
+
+            // Define o modo de abertura do stream com base nas permissões do arquivo
+            if (can_write != filesystem::perms::none) {
+                stream.open(path, ios::in | ios::out | ios::binary);
+            } else {
+                stream.open(path, ios::in | ios::binary);
+            }
 
             if (!stream.is_open()) {
                 throw runtime_error("failed to open stream: " + path);
@@ -34,6 +40,45 @@ class File{
 
             cached_size = filesystem::file_size(path);
             cached_last_modification = filesystem::last_write_time(path).time_since_epoch().count();
+        }
+
+        // Códigos de permissão para leitura e escrita
+        static constexpr filesystem::perms READ_PERMISSION =
+            filesystem::perms::owner_read | filesystem::perms::group_read |
+            filesystem::perms::others_read;
+
+        static constexpr filesystem::perms WRITE_PERMISSION =
+            filesystem::perms::owner_write | filesystem::perms::group_write |
+            filesystem::perms::others_write;
+
+        /**
+        * @brief Checa se o arquivo tem pelo menos uma das permissões pedidas
+        *
+        * @param permission Bits exigidos (ex: READ_PERMISSION)
+        * @param action Nome da operação, usado na mensagem de erro
+        * @throws std::runtime_error se nenhum dos bits estiver presente
+        */
+        void check_permission(filesystem::perms permission, const char* action) const {
+            // Pega as informações do arquivo e verifica se tem um das permissões necessárias
+            if ((filesystem::status(path).permissions() & permission) == filesystem::perms::none) {
+                throw runtime_error("file is not " + string(action) + ": " + path);
+            }
+        }
+
+        /**
+        * @brief Exige permissão de leitura no arquivo
+        * @throws std::runtime_error se o arquivo não for legível
+        */
+        void check_read_permission() const {
+            check_permission(READ_PERMISSION, "readable");
+        }
+
+        /**
+        * @brief Exige permissão de escrita no arquivo
+        * @throws std::runtime_error se o arquivo não for gravável
+        */
+        void check_write_permission() const {
+            check_permission(WRITE_PERMISSION, "writable");
         }
 
 
@@ -133,6 +178,9 @@ class File{
         */
         vector<char> read_bytes(size_t start, size_t end){
 
+            // Checa se o arquivo está com permissão de leitura
+            check_read_permission();
+
             // Validações para start e end do arquivo
             if (start > end){
                 throw runtime_error("start must be less than or equal to end");
@@ -171,6 +219,30 @@ class File{
             content.resize(stream.gcount());
 
             return content;
+        }
+
+        void write_bytes(vector<char>& content) {
+            write_bytes(0, content);
+        }
+
+        void write_bytes(size_t start, vector<char>& content) {
+
+            // Checa se o arquivo está com permissão de escrita
+            check_write_permission();
+
+            if (start > getSize()) {
+                throw runtime_error("start must be less than or equal to file size");
+            }
+
+            // stream de escrita do arquivo iniciando na posição start
+            stream.seekp(start);
+
+            stream.write(content.data(), content.size());
+            stream.flush(); // Limpa o buffer de escrita
+
+            // Chama getSize para atualizar o cache
+            // de tamanho e última modificação
+            getSize();
         }
 
 };
