@@ -1,6 +1,7 @@
 #include "common/infra/packet_codec.hpp"
 #include "common/protocol/packet.hpp"
 #include <cstdint>
+#include <cstring>
 
 namespace kcftp {
 
@@ -59,7 +60,11 @@ class PacketCodec : public IPacketCodec {
 
         // 9 de 9: CRC
         CRC crc = packet.crc;
-        output[cursor++] = byte{crc};
+        std::array<std::byte, 4> crc_bytes;
+        std::memcpy(crc_bytes.data(), &crc, Packet::CRC_SIZE);
+        for (std::size_t i = 0; i < Packet::CRC_SIZE; i++) {
+            output[cursor++] = crc_bytes[i];
+        }
 
         return cursor;
     }
@@ -117,9 +122,12 @@ class PacketCodec : public IPacketCodec {
         }
 
         // 7 de 7: CRC
-        // CRC ocupa 4 bits, mas o byte é mascarado para usar apenas os 4 bits menos significativos
-        uint8_t crc_byte = static_cast<std::uint8_t>(input[cursor++]);
-        CRC crc = static_cast<CRC>(crc_byte & 0x0F);
+        // CRC ocupa 4 bytes, mas o byte é mascarado para usar apenas os 4 bits menos significativos
+        CRC crc = 0;
+        for (std::size_t i = 0; i < Packet::CRC_SIZE; i++) {
+            // A cada iteração, o byte é deslocado para a esquerda e o novo byte é OR'd com o CRC
+            crc = (crc << 8) | static_cast<CRC>(input[cursor++]);
+        };
 
         // Monta FrameSync e Addresses para criar o pacote
         Addresses addresses(receiver_address, sender_address);

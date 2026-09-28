@@ -1,8 +1,10 @@
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstddef>
+#include <cstring>
 #include <stdexcept>
 
 namespace kcftp {
@@ -43,7 +45,7 @@ using StartMark = uint8_t;
 using Sequence = uint8_t;
 
 // CRC de 4 bytes: checagem de integridade do pacote
-using CRC = uint8_t;
+using CRC = uint32_t;
 
 struct Addresses {
     Address receiver_address; // 6 bytes  — MAC de destino
@@ -62,7 +64,7 @@ class Packet {
         static constexpr std::size_t DATA_MIN = 45; // Tamanho mínimo de 45 bytes por pacote
         static constexpr std::size_t DATA_MAX = 117; // Máximo de 117 bytes por pacote
         static constexpr std::size_t HEADER_SIZE = 15; // Qnt bytes depois do FrameSync e antes de Data (sequence e type dividem 1 byte)
-        static constexpr std::size_t CRC_SIZE = 1; // Qnt bytes do CRC
+        static constexpr std::size_t CRC_SIZE = 4; // Qnt bytes do CRC
         static constexpr std::size_t MAX_PACKET_SIZE = HEADER_SIZE + DATA_MAX + CRC_SIZE; // Tamanho máximo do pacote
         static constexpr std::size_t MIN_PACKET_SIZE = HEADER_SIZE + DATA_MIN + CRC_SIZE; // Tamanho mínimo do pacote
         static constexpr uint8_t PACKET_TYPES_COUNT = 11; // Número de tipos de pacote suportados
@@ -183,21 +185,17 @@ class Packet {
 
         CRC getCRC(){
             size_t calculated_crc = 0;
-            for(int i = 0; i < size; i++){
-
-                uint8_t data_val = static_cast<uint8_t>(data[i]);
-
-                // Obter 4 bits high e low do data e
-                // salvar no low de 2 bytes separados
-                uint8_t low = data_val & 0x0F;
-                uint8_t high = (data_val >> 4) & 0x0F;
-
+            const size_t offset = sizeof(uint32_t);
+            const size_t iterations = size / offset;
+            for (size_t i = 0; i < iterations; i ++) {
+                uint32_t data_val = 0;
+                // copia 4 bytes de data para data_val
+                memcpy(&data_val, &data[i*offset], offset);
                 // Operação ^= é um XOR
                 // Faço XOR do valor atual do CRC,
                 // que atualiza o resultado da paridade
                 // a cada iteração do loop
-                calculated_crc ^= low;
-                calculated_crc ^= high;
+                calculated_crc ^= data_val;
             };
 
             return calculated_crc;
