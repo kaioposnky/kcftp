@@ -25,7 +25,7 @@ class NetworkStatus {
     NetworkStatus() = default;
 
     // Construtor para inicializar facilmente os dados da placa
-    NetworkStatus(std::string name, Address mac, bool connected)
+    NetworkStatus(std::string& name, Address mac, bool connected)
         : networkCardName(std::move(name)), macAddress(mac), isConnected(connected) {}
 
     // GETTERS
@@ -37,10 +37,9 @@ class NetworkStatus {
         return this->macAddress;
     }
 
-    bool getIsConnected() const {
+    bool getConnected() const {
         return this->isConnected;
     }
-
 
     // SETTERS
     void setNetworkCardName(const std::string& name) {
@@ -51,14 +50,17 @@ class NetworkStatus {
         this->macAddress = macAddress;
     }
 
-    void setIsConnected(bool connected) {
+    void setConnected(bool connected) {
         this->isConnected = connected;
     }
 
-    // retorna um vetor de objetoscom as devidas placas
+    // retorna um vetor de objetos com as devidas placas
     static std::vector<NetworkStatus> allCards();
 
-    // printa asplacas
+    // func dedicada a imprimir os dados de uma UNICA placa
+    static void printCard(const NetworkStatus& card);
+
+    // printa TODAS as placas
     static void printAllCards(const std::vector<NetworkStatus>& cards);
 };
 }  // namespace kcftp

@@ -42,7 +42,7 @@ std::vector<NetworkStatus> NetworkStatus::allCards() {
                 NetworkStatus cardTmp;
                 cardTmp.setNetworkCardName(name);
                 cardTmp.setMacAddress(mac);
-                cardTmp.setIsConnected(connected);
+                cardTmp.setConnected(connected);
 
                 // Adiciona o objeto ao vetor
                 vectorCards.push_back(cardTmp);
@@ -54,6 +54,33 @@ std::vector<NetworkStatus> NetworkStatus::allCards() {
 
     return vectorCards;
 }
+
+// func dedicada a imprimir os dados de uma única placa
+void NetworkStatus::printCard(const kcftp::NetworkStatus& card) {
+    // imprime o nome da interface
+    std::cout << std::left << std::setw(28) << card.getNetworkCardName();
+
+    // pega o MAC
+    Address mac = card.getMacAddress();
+
+    // ativa o modo hexadecimal e preenche com 0 apenas os bytes do MAC
+    std::cout << std::hex << std::setfill('0');
+
+    // imprime os 6 bytes
+    for (size_t i = 0; i < 6; ++i) {
+        std::cout << std::setw(2) << (int)mac[i];
+        if (i < 5)
+            std::cout << ":";
+    }
+
+    // reseta para decimal e MUITO IMPORTANTE: devolve o setfill para espaco
+    std::cout << std::dec << std::setfill(' ') << "   ";
+
+    // mostra o estado de conectividade
+    std::string status = card.getConnected() ? "Conectado" : "Desconectado";
+    std::cout << status << std::endl;
+}
+
 // Printa todas as placas de rede do vetor
 void NetworkStatus::printAllCards(const std::vector<NetworkStatus>& cards) {
     std::cout << std::left << std::setw(28) << "Interface"
@@ -61,29 +88,9 @@ void NetworkStatus::printAllCards(const std::vector<NetworkStatus>& cards) {
               << std::setw(15) << "Estado" << std::endl;
     std::cout << std::string(63, '-') << std::endl;
 
+    // passa por toda as placas
     for (const kcftp::NetworkStatus& card : cards) {
-        // imprime o nome da interface
-        std::cout << std::left << std::setw(28) << card.getNetworkCardName();
-
-        // pega o MAC
-        Address mac = card.getMacAddress(); //retornando erro,*****
-
-        // ativa o modo hexadecimal e preencho com 0 apenas os do MAC
-        std::cout << std::hex << std::setfill('0');
-
-        //imprime os 6 bytes
-        for (size_t i = 0; i < 6; ++i) {
-            std::cout << std::setw(2) << (int)mac[i];
-            if (i < 5)
-                std::cout << ":";
-        }
-
-        // 4. Reseta para decimal e MUITO IMPORTANTE: devolve o setfill para espaço (' ')
-        std::cout << std::dec << std::setfill(' ') << "   ";
-
-        // 5. Mostra o estado de conectividade
-        std::string status = card.getIsConnected() ? "Conectado" : "Desconectado";
-        std::cout << status << std::endl;
+        printCard(card);
     }
 }
 }  // namespace kcftp
