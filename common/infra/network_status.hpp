@@ -1,13 +1,5 @@
 #pragma once
-#include <ifaddrs.h>
-#include <net/if.h>
-#include <netpacket/packet.h>
-#include <sys/socket.h>
 
-#include <cstring>
-#include <iomanip>
-#include <iostream>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -25,7 +17,7 @@ class NetworkStatus {
     NetworkStatus() = default;
 
     // Construtor para inicializar facilmente os dados da placa
-    NetworkStatus(std::string& name, Address mac, bool connected)
+    NetworkStatus(std::string name, Address mac, bool connected)
         : networkCardName(std::move(name)), macAddress(mac), isConnected(connected) {}
 
     // GETTERS
@@ -54,7 +46,7 @@ class NetworkStatus {
         this->isConnected = connected;
     }
 
-    // retorna um vetor de objetos com as devidas placas
+    // retorna um vetor de objetos com as TODAS as placas de rede
     static std::vector<NetworkStatus> allCards();
 
     // func dedicada a imprimir os dados de uma UNICA placa

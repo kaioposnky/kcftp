@@ -12,6 +12,8 @@
 
 namespace kcftp {
 
+// retorna um vetor de objetos com as TODAS as placas de rede
+
 std::vector<NetworkStatus> NetworkStatus::allCards() {
     struct ifaddrs* ifaddr = nullptr;
     std::vector<NetworkStatus> vectorCards;
@@ -67,6 +69,7 @@ void NetworkStatus::printCard(const kcftp::NetworkStatus& card) {
     std::cout << std::hex << std::setfill('0');
 
     // imprime os 6 bytes
+    // legal se o adress tivesse uma funcao
     for (size_t i = 0; i < 6; ++i) {
         std::cout << std::setw(2) << (int)mac[i];
         if (i < 5)
