@@ -5,12 +5,8 @@
 namespace kcftp {
 
 Packet PacketFactory::criarACK(Sequence sequence) {
-    // preenche o preambulo cm zero
-    Preamble preamble{};
-    // declaro a struct ja passando o preambulo e o start mark, coisa de C++
-    FrameSync frame_sync(preamble, FrameSync::START_MARK_VALUE);
 
-    // mesma coisa para a struct Addresses
+    // inicia a struct Addresses
     Address empty_address = {0};
     Addresses addresses(empty_address, empty_address);
 
@@ -28,17 +24,20 @@ Packet PacketFactory::criarACK(Sequence sequence) {
     CRC crc = 0;
 
     // retornamos o pacote completo montado
-    return Packet(frame_sync, addresses, size, sequence, type, data, crc);
+    return Packet(addresses, size, sequence, type, data, crc);
 }
 
 Packet PacketFactory::criarNACK(Sequence sequence) {
 
+    throw std::runtime_error("not implemented");
 
-
-    return Packet(frame_sync, addresses, size, sequence, type, data, crc);    
+    // return Packet(addresses, size, sequence, type, data);
 }
 
-Packet PacketFactory::criarDATA(Sequence sequence, Size tamanho,
-     const std::byte* buffer) {}
+Packet PacketFactory::criarDATA(Sequence sequence, Size tamanho, const std::byte* buffer) {
+
+    throw std::runtime_error("not implemented");
+
+}
 
 }  // namespace kcftp
