@@ -1,12 +1,10 @@
-#include "common/infra/file/file_manager_service.hpp"
-#include "common/infra/file/file_repository.hpp"
+#include "server/infra/file/file_manager_service.hpp"
+#include "server/infra/file/file_repository.hpp"
 
-#include "common/exceptions/file_not_found.hpp"
+#include "server/exceptions/file_not_found.hpp"
 #include "common/models/states/app_state.hpp"
 
 #include <algorithm>
-#include <filesystem>
-#include <string>
 #include <utility>
 #include <vector>
 

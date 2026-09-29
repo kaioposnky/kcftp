@@ -1,5 +1,5 @@
-#include "common/infra/file/file_repository.hpp"
-#include "common/exceptions/file_not_found.hpp"
+#include "server/infra/file/file_repository.hpp"
+#include "server/exceptions/file_not_found.hpp"
 
 #include <filesystem>
 #include <fstream>

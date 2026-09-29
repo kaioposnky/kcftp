@@ -1,6 +1,6 @@
 #pragma once
 
-#include "common/exceptions/file_not_found.hpp"
+#include "server/exceptions/file_not_found.hpp"
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
