@@ -74,7 +74,6 @@ class Packet {
         Sequence sequence;        // 1 byte (4 bits baixos)   — nº de sequência do pacote
         PacketType type;          // 1 byte (4 bits baixos)   — tipo
         Data data;                // 45-117   — payload (completar com padding)
-        CRC crc;                  // 1 byte (4 bits baixos)   — integridade
 
         // Construtor que inicializa todos os campos do pacote, deve vir dos dados do fio passados ao parser
         Packet(Addresses addresses_, Size size_,
@@ -82,6 +81,19 @@ class Packet {
             addresses(addresses_), size(size_),
             sequence(sequence_), type(type_), data(data_), crc(crc_) {
 
+            // No futuro melhorar a mensagem de resposta talvez
+            if (!this->valid()) {
+                throw std::runtime_error("Invalid packet!");
+            }
+
+        }
+
+        // Construtor que inicializa todos os campos menos crc, para ser criado pelo código e não pelo fio
+        Packet(Addresses addresses_, Size size_,
+                    Sequence sequence_, PacketType type_, Data data_) :
+            addresses(addresses_), size(size_),
+            sequence(sequence_), type(type_), data(data_){
+            crc = calculateCRC();
             // No futuro melhorar a mensagem de resposta talvez
             if (!this->valid()) {
                 throw std::runtime_error("Invalid packet!");
@@ -136,7 +148,11 @@ class Packet {
             return validateCRC() && validSequence() && validDataSize() && validType();
         }
 
+        // Getter de CRC, sem setter porque CRC não é alterado por fontes externas
+        CRC getCRC() { return crc; }
+
     private:
+        CRC crc;                  // 1 byte (4 bits baixos)   — integridade
 
         // Validar valor de sequência do pacote
         bool validSequence() const {
@@ -161,7 +177,7 @@ class Packet {
 
         // Validar CRC do pacote
         bool validateCRC(){
-            auto calculated_crc = getCRC();
+            auto calculated_crc = calculateCRC();
             uint8_t b1_calc_amount = 0;
 
             // conta a quantidade de bits 1 no crc calculado
@@ -183,7 +199,12 @@ class Packet {
             return true;
         }
 
-        CRC getCRC(){
+        CRC calculateCRC(){
+            // Caso base em que CRC não guarda dados
+            if(size == 0){
+                return CRC{};
+            }
+
             size_t calculated_crc = 0;
             const size_t offset = sizeof(uint32_t);
             const size_t iterations = size / offset;
