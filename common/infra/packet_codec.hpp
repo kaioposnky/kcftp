@@ -5,7 +5,7 @@
 
 namespace kcftp {
 
-class IPacketCodec {
+class PacketCodec {
 
     public:
         /**

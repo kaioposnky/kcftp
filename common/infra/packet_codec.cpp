@@ -5,7 +5,7 @@
 
 namespace kcftp {
 
-class PacketCodec : public IPacketCodec {
+class PacketCodec {
     std::size_t serializePacket(const Packet& packet, std::byte* output, std::size_t capacity) override {
         using std::byte;
         using std::size_t;
@@ -69,17 +69,6 @@ class PacketCodec : public IPacketCodec {
         return cursor;
     }
 
-    /**
-     * @brief Converte bytes recebidos da transmissão em um objeto Packet
-     *
-     * "length" e o retorno do recvfrom, ja checado como nao-negativo
-     *
-     * @param input  Buffer com o pacote cru em bytes
-     * @param length Tamanho do array do buffer de "input"
-     * @return Packet com todos os campos preenchidos
-     * @throws std::runtime_error se o pacote for malformado (curto, crc inválido,
-     * size inválido)
-     */
     Packet deserializePacket(const std::byte* input, std::size_t length) override {
         using std::byte;
         using std::size_t;
