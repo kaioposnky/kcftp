@@ -3,14 +3,18 @@
 
 namespace kcftp {
 
-// declaracao da classe PacketFactory,onde cria e entrega o pacote pronto para ser enviado
 class PacketFactory {
-   public:
-    static Packet criarACK(Sequence sequence);   // demorei pra entender porque dava erro(usou o namespace)
-    static Packet criarNACK(Sequence sequence);  // usei a tipagem do namespace kcftp
-    static Packet criarDATA(Sequence sequence, Size size, const std::byte* buffer);
-    static Packet basePacket(Sequence seq, PacketType type, Size size, Data incoming_data) {
+   private:
+    // A função auxiliar fica escondida aqui! (Os valores padrão vão aqui)
+    static Packet basePacket(Sequence seq, PacketType type, Size size = 0, const Data& incoming_data = Data{});
 
+   public:
+    static Packet criarACK(Sequence sequence);
+    static Packet criarNACK(Sequence sequence);
+    static Packet criarDATA(Sequence sequence, Size size, const Data& incoming_data);
+    static Packet criarLS(Sequence sequence, Size size, const Data& incoming_data);
+    static Packet criarGET(Sequence sequence, Size size, const Data& incoming_data);
+    static Packet criarPUT(Sequence sequence, Size size, const Data& incoming_data);
 };
 
-}  // namespace kcftp
+} // namespace kcftp
