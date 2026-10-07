@@ -54,16 +54,11 @@ struct Addresses {
     Addresses(Address receiver, Address sender) : receiver_address(receiver), sender_address(sender) {}
 };
 
-struct FrameSync { // 18 bytes — preâmbulo + marcador de início de quadro
-    static constexpr Preamble preamble{};        // 17 bytes com 0 — acordar receptor / sincronizar quadro
-    static constexpr StartMark start_mark = 0x7E;     // 1 byte Inicia com 01111110  — delimita fim do preâmbulo
-};
-
 class Packet {
     public:
         static constexpr std::size_t DATA_MIN = 45; // Tamanho mínimo de 45 bytes por pacote
         static constexpr std::size_t DATA_MAX = 117; // Máximo de 117 bytes por pacote
-        static constexpr std::size_t HEADER_SIZE = 15; // Qnt bytes depois do FrameSync e antes de Data (sequence e type dividem 1 byte)
+        static constexpr std::size_t HEADER_SIZE = 17; // Qnt bytes antes de Data: MACs(12) + ethertype(2) + sequence/type(1) + size(2)
         static constexpr std::size_t CRC_SIZE = 4; // Qnt bytes do CRC
         static constexpr std::size_t MAX_PACKET_SIZE = HEADER_SIZE + DATA_MAX + CRC_SIZE; // Tamanho máximo do pacote
         static constexpr std::size_t MIN_PACKET_SIZE = HEADER_SIZE + DATA_MIN + CRC_SIZE; // Tamanho mínimo do pacote
@@ -145,11 +140,11 @@ class Packet {
 
         // Implementar todas as validações necessárias
         bool valid() {
-            return validateCRC() && validSequence() && validDataSize() && validType();
+            return validateCRC() && validSequence() && validType();
         }
 
         // Getter de CRC, sem setter porque CRC não é alterado por fontes externas
-        CRC getCRC() { return crc; }
+        CRC getCRC() const { return crc; }
 
     private:
         CRC crc;                  // 1 byte (4 bits baixos)   — integridade
@@ -159,16 +154,6 @@ class Packet {
             return sequence <= 15; // É válido se usa apenas os 4 bits menos significativos
         }
 
-        // Validar tamanho de dados do pacote
-        bool validDataSize() const {
-            // Se o pacote espera dados, o tamanho deve estar entre DATA_MIN e DATA_MAX
-            if (this->expectsData()) {
-                return (size >= DATA_MIN && size <= DATA_MAX);
-            }
-            // Se não espera dados, o tamanho deve ser 0
-            return size == 0;
-        }
-
         // Validar tipo do pacote
         bool validType() const {
             // Valida se o tipo do pacote é um valor válido (0-PACKET_TYPES_COUNT)
@@ -176,7 +161,7 @@ class Packet {
         }
 
         // Validar CRC do pacote
-        bool validateCRC(){
+        bool validateCRC() const {
             auto calculated_crc = calculateCRC();
             uint8_t b1_calc_amount = 0;
 
@@ -188,8 +173,11 @@ class Packet {
 
             uint8_t b1_this_amount = 0;
             // conta a quantidade de bits 1 no crc do pacote
-            while (crc > 0) {
-                crc &= (crc-1);
+            // usa uma copia: alterar "crc" aqui zeraria o membro e o valor
+            // que sai no fio seria sempre 0
+            CRC crc_copy = crc;
+            while (crc_copy > 0) {
+                crc_copy &= (crc_copy-1);
                 b1_this_amount++;
             }
 
@@ -199,7 +187,7 @@ class Packet {
             return true;
         }
 
-        CRC calculateCRC(){
+        CRC calculateCRC() const {
             // Caso base em que CRC não guarda dados
             if(size == 0){
                 return CRC{};
