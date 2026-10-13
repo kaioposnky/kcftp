@@ -30,8 +30,8 @@ std::size_t PacketCodec::serializePacket(const Packet& packet, std::byte* output
     }
 
     // 3 de 8: Bytes de pacote Ethernet (0x88B5)
-    output[cursor++] = static_cast<byte>(0x88);
-    output[cursor++] = static_cast<byte>(0xB5);
+    output[cursor++] = static_cast<byte>(Packet::ETHER_TYPE >> 8);
+    output[cursor++] = static_cast<byte>(Packet::ETHER_TYPE & 0xFF);
 
     // 4+5 de 8: Sequence e Type dividem o mesmo byte
     // primeiro byte da area de dados do pacote Ethernet (byte 14 do quadro)
@@ -93,7 +93,7 @@ Packet PacketCodec::deserializePacket(const std::byte* input, std::size_t length
         sender_address[i] = static_cast<uint8_t>(input[cursor++]);
     }
 
-    // 3 de 8: Pula os dois bytes de Ethernet (0x88B5)
+    // 3 de 8: Pula os dois bytes de EtherType
     cursor += 2;
 
     // 4+5 de 8: Sequence e Type dividem o mesmo byte

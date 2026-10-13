@@ -63,6 +63,7 @@ class Packet {
         static constexpr std::size_t MAX_PACKET_SIZE = HEADER_SIZE + DATA_MAX + CRC_SIZE; // Tamanho máximo do pacote
         static constexpr std::size_t MIN_PACKET_SIZE = HEADER_SIZE + DATA_MIN + CRC_SIZE; // Tamanho mínimo do pacote
         static constexpr uint8_t PACKET_TYPES_COUNT = 11; // Número de tipos de pacote suportados
+        static constexpr uint16_t ETHER_TYPE = 0x7777; // EtherType do protocolo
 
         Addresses addresses;      // 12 bytes — endereços de destino e origem
         Size size;                // 2 bytes  — bytes válidos em "data"
