@@ -1,11 +1,14 @@
 #pragma once
 
+#include "common/exceptions/packet/invalid_crc.hpp"
+#include "common/exceptions/packet/invalid_sequence.hpp"
+#include "common/exceptions/packet/invalid_type.hpp"
+
 #include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstddef>
 #include <cstring>
-#include <stdexcept>
 
 namespace kcftp {
 
@@ -54,6 +57,8 @@ struct Addresses {
     Addresses(Address receiver, Address sender) : receiver_address(receiver), sender_address(sender) {}
 };
 
+// Erros de validação de pacote vivem em common/exceptions/packet/.
+
 class Packet {
     public:
         static constexpr std::size_t DATA_MIN = 45; // Tamanho mínimo de 45 bytes por pacote
@@ -65,23 +70,20 @@ class Packet {
         static constexpr uint8_t PACKET_TYPES_COUNT = 11; // Número de tipos de pacote suportados
         static constexpr uint16_t ETHER_TYPE = 0x7777; // EtherType do protocolo
 
-        Addresses addresses;      // 12 bytes — endereços de destino e origem
-        Size size;                // 2 bytes  — bytes válidos em "data"
-        Sequence sequence;        // 1 byte (4 bits baixos)   — nº de sequência do pacote
-        PacketType type;          // 1 byte (4 bits baixos)   — tipo
-        Data data;                // 45-117   — payload (completar com padding)
+        // Getters: campos definidos só na construção, sem setter
+        const Addresses& getAddresses() const { return addresses; }
+        Size getSize() const { return size; }
+        Sequence getSequence() const { return sequence; }
+        PacketType getType() const { return type; }
+        const Data& getData() const { return data; }
+        CRC getCRC() const { return crc; }
 
         // Construtor que inicializa todos os campos do pacote, deve vir dos dados do fio passados ao parser
         Packet(Addresses addresses_, Size size_,
                     Sequence sequence_, PacketType type_, Data data_, CRC crc_) :
             addresses(addresses_), size(size_),
             sequence(sequence_), type(type_), data(data_), crc(crc_) {
-
-            // No futuro melhorar a mensagem de resposta talvez
-            if (!this->valid()) {
-                throw std::runtime_error("Invalid packet!");
-            }
-
+            ensureValid();
         }
 
         // Construtor que inicializa todos os campos menos crc, para ser criado pelo código e não pelo fio
@@ -90,11 +92,7 @@ class Packet {
             addresses(addresses_), size(size_),
             sequence(sequence_), type(type_), data(data_){
             crc = calculateCRC();
-            // No futuro melhorar a mensagem de resposta talvez
-            if (!this->valid()) {
-                throw std::runtime_error("Invalid packet!");
-            }
-
+            ensureValid();
         }
 
         // Métodos para direcionar para lógica de funcionamento específica separada por
@@ -140,15 +138,24 @@ class Packet {
         }
 
         // Implementar todas as validações necessárias
-        bool valid() {
+        bool valid() const {
             return validateCRC() && validSequence() && validType();
         }
 
-        // Getter de CRC, sem setter porque CRC não é alterado por fontes externas
-        CRC getCRC() const { return crc; }
-
     private:
-        CRC crc;                  // 1 byte (4 bits baixos)   — integridade
+        Addresses addresses;      // 12 bytes — endereços de destino e origem
+        Size size;                // 2 bytes  — bytes válidos em "data"
+        Sequence sequence;        // 1 byte (4 bits baixos)   — nº de sequência do pacote
+        PacketType type;          // 1 byte (4 bits baixos)   — tipo
+        Data data;                // 45-117   — payload (completar com padding)
+        CRC crc;                  // 4 bytes  — integridade
+
+        // Valida todos os campos e lança a exceção específica do primeiro inválido
+        void ensureValid() const {
+            if (!validateCRC()) throw InvalidCRCException(crc);
+            if (!validSequence()) throw InvalidSequenceException(sequence);
+            if (!validType()) throw InvalidTypeException(static_cast<uint8_t>(type));
+        }
 
         // Validar valor de sequência do pacote
         bool validSequence() const {
