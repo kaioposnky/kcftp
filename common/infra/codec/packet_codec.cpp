@@ -11,20 +11,20 @@ std::size_t PacketCodec::serializePacket(const Packet& packet, std::byte* output
     using std::byte;
     using std::size_t;
 
-    size_t total = Packet::HEADER_SIZE + std::max<std::size_t>(packet.size, Packet::DATA_MIN) + Packet::CRC_SIZE;
+    size_t total = Packet::HEADER_SIZE + std::max<std::size_t>(packet.getSize(), Packet::DATA_MIN) + Packet::CRC_SIZE;
 
     if (capacity < total) throw std::runtime_error("Buffer insuficiente para serializar o pacote!");
 
     size_t cursor = 0; // posição atual no buffer de saída
 
     // 1 de 8: Destiny Address
-    Address receiver_address = packet.addresses.receiver_address;
+    Address receiver_address = packet.getAddresses().receiver_address;
     for (std::size_t i = 0; i < receiver_address.size(); i++) {
         output[cursor++] = byte{receiver_address[i]};
     }
 
     // 2 de 8: Origin Address
-    Address sender_address = packet.addresses.sender_address;
+    Address sender_address = packet.getAddresses().sender_address;
     for (std::size_t i = 0; i < sender_address.size(); i++) {
         output[cursor++] = byte{sender_address[i]};
     }
@@ -35,13 +35,13 @@ std::size_t PacketCodec::serializePacket(const Packet& packet, std::byte* output
 
     // 4+5 de 8: Sequence e Type dividem o mesmo byte
     // primeiro byte da area de dados do pacote Ethernet (byte 14 do quadro)
-    Sequence sequence = packet.sequence;
-    PacketType type = packet.type;
+    Sequence sequence = packet.getSequence();
+    PacketType type = packet.getType();
     byte sequence_type_byte = byte{static_cast<std::uint8_t>((sequence << 4) | (static_cast<uint8_t>(type) & 0x0F))};
     output[cursor++] = sequence_type_byte;
 
     // 6 de 8: Size
-    Size size = packet.size;
+    Size size = packet.getSize();
     // Aqui eu transformo size em dois uint8_t e
     // faço v & 0xFF para pegar a parte baixa e v >> 8
     // para pegar a parte alta, separo em dois bytes no output
@@ -52,9 +52,9 @@ std::size_t PacketCodec::serializePacket(const Packet& packet, std::byte* output
     // Escreve no minimo DATA_MIN bytes: pacote curto (ACK, ultimo pedaco de arquivo)
     // e completado com zeros para a mensagem nao ficar abaixo do tamanho minimo.
     // "size" continua dizendo quantos desses bytes sao reais
-    Data data = packet.data;
+    Data data = packet.getData();
     std::size_t written = 0;
-    for (; written < packet.size; written++) {
+    for (; written < packet.getSize(); written++) {
         output[cursor++] = byte{data[written]};
     }
     for (; written < Packet::DATA_MIN; written++) {
