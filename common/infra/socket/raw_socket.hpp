@@ -18,14 +18,15 @@
 
 namespace kcftp{
 
-enum class SocketStatus { Ok, Timeout, Closed, Error };
-struct SendResponse { SocketStatus status; std::size_t size; };
-struct RecvResponse { SocketStatus status; std::size_t size; Address sender; };
+enum class SocketStatus { Ok, Timeout, Error };
+struct SocketSendResponse { SocketStatus status; std::size_t size; };
+struct SocketRecvResponse { SocketStatus status; std::size_t size; Address sender; };
 
 class RawSocket {
     private:
-        std::uint16_t timeout_ms;
+        std::uint32_t timeout_ms;
         int16_t socket;
+        bool socket_open;
     public:
         /**
         * @brief Abre o socket raw na placa fornecida
@@ -37,7 +38,7 @@ class RawSocket {
         * @param timeout_ms_ Quanto tempo o recv espera, em milissegundos (padrão 40000)
         * @throws std::runtime_error se o bind der errado
         */
-        RawSocket(std::string& network_card_name, std::uint16_t timeout_ms_ = 40000){
+        RawSocket(std::string& network_card_name, std::uint32_t timeout_ms_ = 40000){
             open(network_card_name);
             timeout_ms = timeout_ms_;
         }
@@ -56,13 +57,19 @@ class RawSocket {
         * @throws std::runtime_error se o bind der errado
         */
         void open(std::string& network_card_name){
-            socket = ::socket(AF_PACKET, SOCK_RAW, htons(ETH_P_ALL));
+            socket = ::socket(AF_PACKET, SOCK_RAW, htons(Packet::ETHER_TYPE));
+            if (socket < 0) {
+                throw std::runtime_error("Falha ao criar socket raw");
+            }
 
             int16_t ifindex = if_nametoindex(network_card_name.c_str());
+            if (ifindex == 0) {
+                throw std::runtime_error("Interface de rede não encontrada");
+            }
 
-            struct sockaddr_ll endereco = {0};
+            struct sockaddr_ll endereco{};
             endereco.sll_family = AF_PACKET;
-            endereco.sll_protocol = htons(ETH_P_ALL);
+            endereco.sll_protocol = htons(Packet::ETHER_TYPE);
             endereco.sll_ifindex = ifindex;
             // amarra o socket na interface escolhida
             if (bind(socket, (struct sockaddr*) &endereco, sizeof(endereco)) == -1) {
@@ -70,16 +77,7 @@ class RawSocket {
                 throw std::runtime_error("Socket binding error!");
             }
 
-            struct packet_mreq mr = {0};
-            mr.mr_ifindex = ifindex;
-            mr.mr_type = PACKET_MR_PROMISC;
-            // deixa a placa escutando tudo que passa, mesmo pacote que não é pra ela
-            if (setsockopt(socket, SOL_PACKET, PACKET_ADD_MEMBERSHIP, &mr, sizeof(mr)) == -1) {
-                fprintf(stderr, "Erro ao fazer setsockopt: "
-                    "Verifique se a interface de rede foi especificada corretamente.\n");
-                exit(-1);
-            }
-
+            socket_open = true;
         }
 
         /**
@@ -88,6 +86,7 @@ class RawSocket {
         void close(){
             ::close(socket);
             socket = -1;
+            socket_open = false;
         }
 
         /**
@@ -100,7 +99,7 @@ class RawSocket {
         * @return SendResponse com status Ok e quantos bytes foram enviados,
         * ou status Error e 0 se deu ruim
         */
-        SendResponse sendFrame(const std::byte* framebuf, std::size_t size){
+        SocketSendResponse sendFrame(const std::byte* framebuf, std::size_t size){
             ssize_t response_size = ::send(socket, framebuf, size, 0); // flag 0, por enquanto não precisa de nenhuma
             if (response_size == -1){
                 return {SocketStatus::Error, 0};
@@ -120,10 +119,12 @@ class RawSocket {
         * @return RecvResponse com status Ok e quantos bytes chegaram,
         * status Timeout e 0 se o tempo acabou, ou status Error e 0
         */
-        RecvResponse recvFrame(std::byte* framebuf, std::size_t size){
-            // tv_usec só vai até 999999, então separa os ms em segundos e micros
-            struct timeval timeout_time = { .tv_sec = timeout_ms / 1000,
-                                            .tv_usec = (timeout_ms % 1000) * 1000 };
+        SocketRecvResponse recvFrame(std::byte* framebuf, std::size_t size, uint32_t custom_timeout_ms = 0){
+            struct timeval timeout_time{};
+            const std::uint32_t effective_timeout = custom_timeout_ms == 0 ? timeout_ms : custom_timeout_ms;
+            timeout_time.tv_sec = effective_timeout / 1000;
+            timeout_time.tv_usec = (effective_timeout % 1000) * 1000;
+
             int16_t socket_output = ::setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &timeout_time, sizeof(timeout_time));
             // setsockopt volta 0 se deu certo e -1 se deu erro
             if (socket_output == -1){
@@ -139,6 +140,24 @@ class RawSocket {
                 return {SocketStatus::Error, 0, {}};
             }
             return {SocketStatus::Ok, static_cast<std::size_t>(response_size), {}};
+        }
+
+        /**
+         * @brief Retorna o valor de timeout_ms
+         *
+         * @return Valor de timeout_ms
+         */
+        uint32_t getTimeoutMs(){
+            return timeout_ms;
+        }
+
+        /**
+         * @brief Retorna se o socket está aberto
+         *
+         * @return True se o socket está aberto, se não False
+         */
+        bool is_open(){
+            return socket_open;
         }
 };
 
