@@ -1,10 +1,11 @@
-#include "client/infra/terminal_service.hpp"
-// use g++ -std=c++17 -I. client/main.cpp client/infra/terminal_service.cpp -o client_app
+#include "client/controller/file_controller.hpp"
+#include "client/view/terminal_user_interface.hpp"
 
 int main() {
-    kcftp::TerminalService terminal;  // instancia o servico do terminal
-    terminal.run();                   // dispara o loop interativo
+    kcftp::FileController controller;
+    kcftp::TerminalUserInterface ui(controller);
+
+    ui.run();
 
     return 0;
 }
-
