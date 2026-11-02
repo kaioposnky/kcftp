@@ -5,10 +5,9 @@
 namespace kcftp {
 
 Packet PacketFactory::basePacket(Sequence seq, PacketType type, Size size, const Data& incoming_data) {
-    Address empty_address = {0};
-    Addresses addresses(empty_address, empty_address);
-    CRC crc = 0;  // vai ser calulado no construtor do Packet
-    return Packet(addresses, size, seq, type, incoming_data, crc);
+    Addresses addresses(state.get_remote_mac_address(), state.get_local_mac_address());
+    // CRC vai ser calculado no construtor do Packet
+    return Packet(addresses, size, seq, type, incoming_data);
 }
 
 Packet PacketFactory::criarACK(Sequence sequence) {
@@ -18,6 +17,14 @@ Packet PacketFactory::criarACK(Sequence sequence) {
 
 Packet PacketFactory::criarNACK(Sequence sequence) {
     return basePacket(sequence, PacketType::NACK, 0, Data{}); //mesma coisa do ack, muda o tipo
+}
+
+Packet PacketFactory::criarSYNC(Sequence sequence) {
+    Address broadcast = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff}; // sync usa endereço de broadcast
+    Addresses addresses(broadcast, state.get_local_mac_address());
+    Data data{};
+    data[0] = static_cast<std::byte>(SyncType::REQUEST);
+    return Packet(addresses, 1, sequence, PacketType::SYNC, data);
 }
 
 

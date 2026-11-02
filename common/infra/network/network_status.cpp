@@ -1,4 +1,4 @@
-#include "common/infra/network_status.hpp"
+#include "common/infra/network/network_status.hpp"
 
 #include <ifaddrs.h>
 #include <net/if.h>

@@ -26,7 +26,15 @@ enum class PacketType : uint8_t {
     GET, // Baixa arquivo: remetente envia, receptor recebe
     PUT, // Envia arquivo: remetente transmite, receptor grava
 
-    DATA // Payload da transmissão: pedaço do arquivo em transito
+    DATA, // Payload da transmissão: pedaço do arquivo em transito
+    SYNC  // Solicitação de sincronização da sessão
+};
+
+// Primeiro byte de Data em pacotes SYNC
+enum class SyncType : uint8_t {
+    REQUEST = 0,
+    ACCEPTED = 1,
+    BUSY = 2
 };
 
 // Endereço MAC do host: 6 bytes.
@@ -67,7 +75,7 @@ class Packet {
         static constexpr std::size_t CRC_SIZE = 4; // Qnt bytes do CRC
         static constexpr std::size_t MAX_PACKET_SIZE = HEADER_SIZE + DATA_MAX + CRC_SIZE; // Tamanho máximo do pacote
         static constexpr std::size_t MIN_PACKET_SIZE = HEADER_SIZE + DATA_MIN + CRC_SIZE; // Tamanho mínimo do pacote
-        static constexpr uint8_t PACKET_TYPES_COUNT = 11; // Número de tipos de pacote suportados
+        static constexpr uint8_t PACKET_TYPES_COUNT = 12; // Número de tipos de pacote suportados
         static constexpr uint16_t ETHER_TYPE = 0x7777; // EtherType do protocolo
 
         // Getters: campos definidos só na construção, sem setter
