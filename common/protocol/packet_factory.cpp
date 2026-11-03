@@ -19,7 +19,7 @@ Packet PacketFactory::criarNACK(Sequence sequence) {
     return basePacket(sequence, PacketType::NACK, 0, Data{}); //mesma coisa do ack, muda o tipo
 }
 
-Packet PacketFactory::criarSYNC(Sequence sequence) {
+Packet PacketFactory::createSync(Sequence sequence) {
     Address broadcast = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff}; // sync usa endereço de broadcast
     Addresses addresses(broadcast, state.get_local_mac_address());
     Data data{};
@@ -27,6 +27,12 @@ Packet PacketFactory::criarSYNC(Sequence sequence) {
     return Packet(addresses, 1, sequence, PacketType::SYNC, data);
 }
 
+Packet PacketFactory::createSyncResponse(Sequence sequence, SyncType status, const Address& destination) {
+    Addresses addresses(destination, state.get_local_mac_address());
+    Data data{};
+    data[0] = static_cast<std::byte>(status);
+    return Packet(addresses, 1, sequence, PacketType::SYNC, data);
+}
 
 //daqui em diante entra um data, se tirar o const ele buga
 Packet PacketFactory::criarDATA(Sequence sequence, Size size, const Data& incoming_data) {

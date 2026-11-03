@@ -34,7 +34,9 @@ enum class PacketType : uint8_t {
 enum class SyncType : uint8_t {
     REQUEST = 0,
     ACCEPTED = 1,
-    BUSY = 2
+    BUSY = 2,
+    CLOSE = 3,
+    CLOSED = 4
 };
 
 // Endereço MAC do host: 6 bytes.

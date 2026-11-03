@@ -12,6 +12,7 @@ class AppState {
         Address local_mac_address{};      // Endereco MAC do dispositivo
         Address remote_mac_address{}; // Endereço MAC do receptor
         bool transmission_open = false;   // Envio ou recebimento em andamento
+        bool session_active = false;
 
     public:
         virtual ~AppState() = default;
@@ -19,6 +20,7 @@ class AppState {
         const std::string& get_current_path() const { return current_path; }
         const Address& get_local_mac_address() const { return local_mac_address; }
         bool is_transmission_open() const { return transmission_open; }
+        bool is_session_active() const { return session_active; }
 
         void set_current_path(std::string path) { current_path =
 std::move(path); }
@@ -26,6 +28,14 @@ std::move(path); }
         const Address& get_remote_mac_address() const { return remote_mac_address; }
         void set_local_mac_address(const Address& address) { local_mac_address = address; }
         void set_remote_mac_address(const Address& address) { remote_mac_address = address; }
+        void start_session(const Address& remote_address) {
+            remote_mac_address = remote_address;
+            session_active = true;
+        }
+        void end_session() {
+            session_active = false;
+            remote_mac_address = {};
+        }
 };
 
 }  // namespace kcftp

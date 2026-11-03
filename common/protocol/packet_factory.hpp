@@ -16,7 +16,8 @@ class PacketFactory {
 
     Packet criarACK(Sequence sequence);
     Packet criarNACK(Sequence sequence);
-    Packet criarSYNC(Sequence sequence);
+    Packet createSync(Sequence sequence);
+    Packet createSyncResponse(Sequence sequence, SyncType status, const Address& destination);
     Packet criarDATA(Sequence sequence, Size size, const Data& incoming_data);
     Packet criarLS(Sequence sequence, Size size, const Data& incoming_data);
     Packet criarGET(Sequence sequence, Size size, const Data& incoming_data);
