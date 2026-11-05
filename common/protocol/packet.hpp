@@ -42,6 +42,9 @@ enum class SyncType : uint8_t {
 // Endereço MAC do host: 6 bytes.
 using Address = std::array<uint8_t, 6>;
 
+// Endereço Ethernet para todos os hosts da rede local.
+inline constexpr Address BROADCAST_ADDRESS{0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+
 // Payload de dados: 117 bytes fixos; transmissões menores preenchem
 using Data = std::array<std::byte, 117>;
 

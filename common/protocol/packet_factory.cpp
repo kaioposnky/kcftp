@@ -20,8 +20,7 @@ Packet PacketFactory::criarNACK(Sequence sequence) {
 }
 
 Packet PacketFactory::createSync(Sequence sequence) {
-    Address broadcast = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff}; // sync usa endereço de broadcast
-    Addresses addresses(broadcast, state.get_local_mac_address());
+    Addresses addresses(BROADCAST_ADDRESS, state.get_local_mac_address()); // sync usa endereço de broadcast
     Data data{};
     data[0] = static_cast<std::byte>(SyncType::REQUEST);
     return Packet(addresses, 1, sequence, PacketType::SYNC, data);

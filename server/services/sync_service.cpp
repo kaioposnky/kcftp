@@ -1,15 +1,40 @@
 #include "server/services/sync_service.hpp"
+#include "common/protocol/packet.hpp"
 
 namespace kcftp {
 
 SyncService::SyncService(AppState& state, PacketFactory& factory) : state(state), factory(factory) {}
 
-std::optional<Packet> SyncService::processRequest(const Packet& request) {
-    // validar sincronização
-    if (request.getType() != PacketType::SYNC || request.getSize() != 1 ||
-        request.getData()[0] != static_cast<std::byte>(SyncType::REQUEST)) {
+
+std::optional<Packet> SyncService::processPacket(const Packet& packet){
+
+    // validar processamento de pacote
+    if (packet.getType() != PacketType::SYNC || packet.getSize() != 1) {
         return std::nullopt; // segundo o optional, retorna que não teve pacote
     }
+
+    switch (static_cast<SyncType>(packet.getData()[0])) {
+        // conectar sessão do protocolo
+        case SyncType::REQUEST:
+            if (packet.getAddresses().receiver_address != BROADCAST_ADDRESS) {
+                return std::nullopt;
+            }
+            return processRequest(packet);
+
+        // fechar sessão do protocolo
+        case SyncType::CLOSE:
+            if (packet.getAddresses().receiver_address != state.get_local_mac_address()) {
+                return std::nullopt;
+            }
+            return processClose(packet);
+
+        // nenhuma dessas, ignorar
+        default:
+            return std::nullopt;
+    }
+}
+
+std::optional<Packet> SyncService::processRequest(const Packet& request) {
 
     const Address& sender = request.getAddresses().sender_address;
     if (!state.is_session_active()) { //inicia sessão
@@ -24,12 +49,6 @@ std::optional<Packet> SyncService::processRequest(const Packet& request) {
 }
 
 std::optional<Packet> SyncService::processClose(const Packet& request) {
-    // validar fim de sincronização
-    if (request.getType() != PacketType::SYNC || request.getSize() != 1 ||
-        request.getData()[0] != static_cast<std::byte>(SyncType::CLOSE) ||
-        request.getAddresses().receiver_address != state.get_local_mac_address()) {
-        return std::nullopt;
-    }
 
     const Address& sender = request.getAddresses().sender_address;
     // Só o cliente conectado pode encerrar a sessão

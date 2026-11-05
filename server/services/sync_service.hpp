@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common/models/states/app_state.hpp"
+#include "common/protocol/packet.hpp"
 #include "common/protocol/packet_factory.hpp"
 
 #include <optional>
@@ -16,6 +17,10 @@ private:
 
 public:
     explicit SyncService(AppState& state, PacketFactory& factory);
+
+    // Processa um pacote de sincronização, podendo abrir ou fechar
+    // a sessão, chama os métodos privados
+    std::optional<Packet> processPacket(const Packet& packet);
 
     // Recebe um pedido SYNC e decide se o cliente pode abrir uma sessão
     // Se o servidor estiver livre, reserva a sessão para o cliente e aceita
