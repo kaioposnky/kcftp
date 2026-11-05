@@ -1,7 +1,6 @@
 #pragma once
 
-#include "common/infra/codec/packet_codec.hpp"
-#include "common/infra/socket/raw_socket.hpp"
+#include "common/infra/network/network_service.hpp"
 #include "common/protocol/packet.hpp"
 #include <cstdint>
 #include <string>
@@ -32,12 +31,9 @@ class StopAndWaitSender {
         NetworkSendResponse sendAndWaitAck(const Packet& packet);
 
         // max_attempts conta também o primeiro envio.
-        StopAndWaitSender(PacketCodec& codec_, RawSocket& socket_, std::uint8_t max_attempts_);
+        StopAndWaitSender(NetworkService& network, std::uint8_t max_attempts_);
     private:
-        PacketCodec& codec; // Converte o pacote para bytes e a resposta para pacote.
-        RawSocket& socket;  // Envia e recebe os frames.
-        std::byte send_packet_buf[Packet::MAX_PACKET_SIZE]; // Guarda o pacote enviado para poder reenviar.
-        std::byte recv_packet_buf[Packet::MAX_PACKET_SIZE]; // Guarda o frame recebido.
+        NetworkService& network; // Envia e recebe pacotes pelo transporte comum.
         std::uint8_t max_attempts; // Quantas vezes tenta enviar no total.
 };
 
