@@ -21,6 +21,7 @@ public:
     PacketReceiveResult receivePacket(std::uint32_t timeout_ms = 0);
     std::uint32_t getTimeoutMs() const { return socket.getTimeoutMs(); }
     bool isOpen() const { return socket.is_open(); }
+    bool reopen() { return socket.reopen(); }
 
 private:
     RawSocket& socket;

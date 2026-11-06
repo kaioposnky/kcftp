@@ -25,8 +25,15 @@ struct SocketRecvResponse { SocketStatus status; std::size_t size; Address sende
 class RawSocket {
     private:
         std::uint32_t timeout_ms;
-        int16_t socket;
-        bool socket_open;
+        int16_t socket = -1;
+        bool socket_open = false;
+        std::string interface_name;
+
+        // erros que impedem o socket de prosseguir (precisa tratar eles)
+        static bool is_fatal_socket_error(int error_code) {
+            return error_code == EBADF || error_code == ENOTSOCK ||
+                   error_code == ENOTCONN || error_code == ENETDOWN || error_code == ENODEV;
+        }
     public:
         /**
         * @brief Abre o socket raw na placa fornecida
@@ -39,7 +46,8 @@ class RawSocket {
         * @throws std::runtime_error se o bind der errado
         */
         RawSocket(std::string& network_card_name, std::uint32_t timeout_ms_ = 40000){
-            open(network_card_name);
+            interface_name = network_card_name;
+            open(interface_name);
             timeout_ms = timeout_ms_;
         }
 
@@ -64,6 +72,7 @@ class RawSocket {
 
             int16_t ifindex = if_nametoindex(network_card_name.c_str());
             if (ifindex == 0) {
+                close();
                 throw std::runtime_error("Interface de rede não encontrada");
             }
 
@@ -74,6 +83,7 @@ class RawSocket {
             // amarra o socket na interface escolhida
             if (bind(socket, (struct sockaddr*) &endereco, sizeof(endereco)) == -1) {
                 fprintf(stderr, "Erro ao fazer bind no socket!\n");
+                close();
                 throw std::runtime_error("Socket binding error!");
             }
 
@@ -84,9 +94,24 @@ class RawSocket {
         * @brief Fecha o fd e marca o socket como fechado
         */
         void close(){
-            ::close(socket);
+            if (socket >= 0) ::close(socket);
             socket = -1;
             socket_open = false;
+        }
+
+        /**
+        * @brief Fecha e abre o socket de novo na mesma interface
+        *
+        * @return true se conseguiu reabrir, false se falhou
+        */
+        bool reopen(){
+            close();
+            try {
+                open(interface_name);
+            } catch (const std::exception&) {
+                return false;
+            }
+            return true;
         }
 
         /**
@@ -102,6 +127,7 @@ class RawSocket {
         SocketSendResponse sendFrame(const std::byte* framebuf, std::size_t size){
             ssize_t response_size = ::send(socket, framebuf, size, 0); // flag 0, por enquanto não precisa de nenhuma
             if (response_size == -1){
+                if (is_fatal_socket_error(errno)) socket_open = false;
                 return {SocketStatus::Error, 0};
             }
             return {SocketStatus::Ok, static_cast<std::size_t>(response_size)};
@@ -128,15 +154,20 @@ class RawSocket {
             int16_t socket_output = ::setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &timeout_time, sizeof(timeout_time));
             // setsockopt volta 0 se deu certo e -1 se deu erro
             if (socket_output == -1){
+                if (is_fatal_socket_error(errno)) socket_open = false;
                 return {SocketStatus::Error, 0, {}};
             }
             // tenta ler até size bytes e joga no framebuf
-            ssize_t response_size = ::recv(socket, framebuf, size, 0);
+            ssize_t response_size;
+            do {
+                response_size = ::recv(socket, framebuf, size, 0);
+            } while (response_size == -1 && errno == EINTR);
             // -1 pode ser timeout ou erro de verdade, então olha o errno
             if (response_size == -1){
                 if (errno == EAGAIN || errno == EWOULDBLOCK){
                     return {SocketStatus::Timeout, 0, {}};
                 }
+                if (is_fatal_socket_error(errno)) socket_open = false;
                 return {SocketStatus::Error, 0, {}};
             }
             return {SocketStatus::Ok, static_cast<std::size_t>(response_size), {}};
