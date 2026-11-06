@@ -19,6 +19,8 @@ class PacketFactory {
     Packet createSync(Sequence sequence);
     Packet createSyncResponse(Sequence sequence, SyncType status, const Address& destination);
     Packet criarDATA(Sequence sequence, Size size, const Data& incoming_data);
+    Packet criarSTART_TRANSMISSION(Sequence sequence);
+    Packet criarEND_TRANSMISSION(Sequence sequence);
     Packet criarLS(Sequence sequence, Size size, const Data& incoming_data);
     Packet criarGET(Sequence sequence, Size size, const Data& incoming_data);
     Packet criarPUT(Sequence sequence, Size size, const Data& incoming_data);

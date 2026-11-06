@@ -59,6 +59,14 @@ Packet PacketFactory::criarPUT(Sequence sequence, Size size, const Data& incomin
     return basePacket(sequence, PacketType::PUT, size, incoming_data);
 }
 
+Packet PacketFactory::criarSTART_TRANSMISSION(Sequence sequence) {
+    return basePacket(sequence, PacketType::START_TRANSMISSION);
+}
+
+Packet PacketFactory::criarEND_TRANSMISSION(Sequence sequence) {
+    return basePacket(sequence, PacketType::END_TRANSMISSION);
+}
+
 Packet PacketFactory::criarCD(Sequence sequence, Size size, const Data& incoming_data) {
     return basePacket(sequence, PacketType::CD, size, incoming_data);
 }
