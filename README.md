@@ -111,7 +111,16 @@ Retransmissão por NACK/timeout faz parte do para-e-espera ainda em implementaç
 - A raiz padrão é `~/kcftp`, no diretório pessoal do usuário que executa a aplicação; o caminho pode ser configurado por argumento.
 - `FileManagerService::initialize()` cria `~/kcftp` se necessário e guarda a raiz canônica e o diretório atual no `AppState`; falhas são comunicadas por exceção. A chamada na inicialização da aplicação e a configuração por argumento ainda faltam.
 - `FileManagerService::set_current_path()` resolve o caminho e verifica se é um diretório dentro da raiz antes de atualizar o estado. Essa verificação não impede uma troca concorrente de links entre a validação e o uso posterior.
-- O processamento do pacote `CD` e o formato das respostas de sucesso e erro ainda precisam ser implementados.
+- O processamento do pacote `CD` está implementado no `CommandService`; o contrato de resposta está na seção seguinte.
+
+## Contrato de resposta dos comandos
+
+- O comando **não** é confirmado com `ACK`: a própria resposta (`OK`/`ERROR`) já indica que o servidor recebeu e processou. Não existe ACK de resposta — ACK-de-ACK não termina.
+- `NACK` é da camada de transmissão: quadro corrompido ou fora de ordem, pedindo retransmissão. O processamento do comando nunca gera `NACK`.
+- `ERROR` é erro de processamento, com mensagem em `Data`: diretório inexistente, caminho fora da raiz, payload inválido etc.
+- A resposta usa a **mesma sequência do pedido**. Isso não está especificado no enunciado; foi adotado para casar pedido e resposta sem precisar de `+1`.
+- `CD` válido responde `OK`; falha responde `ERROR`. Não há `ACK` antes da resposta.
+- Payload do `CD`: caminho em UTF-8, sem terminador nulo, `Size` entre 1 e 117 bytes. Caminho maior que 117 bytes é recusado com `ERROR`.
 
 ## Interface do cliente
 

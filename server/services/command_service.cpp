@@ -9,10 +9,8 @@ namespace kcftp {
 CommandService::CommandService(FileManagerService& files, PacketFactory& factory)
     : factory(factory), files(files) {}
 
-CommandResult CommandService::processPacket(const Packet& packet) {
-    const Packet ack = factory.criarACK(packet.getSequence());
-    const auto response = dispatch(packet);
-    return {ack, response};
+std::optional<Packet> CommandService::processPacket(const Packet& packet) {
+    return dispatch(packet);
 }
 
 std::optional<Packet> CommandService::dispatch(const Packet& packet) {
@@ -37,15 +35,10 @@ std::optional<Packet> CommandService::handleCd(const Packet& packet) {
     // tenta alterar o caminho, todas as validações ocorrem aqui, se der qualquer problema retorna erro
     try {
         files.set_current_path(path);
-        return factory.criarOK(nextSequence(packet));
+        return factory.criarOK(packet.getSequence());
     } catch (const std::exception& ex) {
         return errorResponse(packet, ex.what());
     }
-}
-
-Sequence CommandService::nextSequence(const Packet& request) {
-    // seq+1 mod 16 (sempre fornece uma sequência válida)
-    return static_cast<Sequence>((request.getSequence() + 1) & 0x0F);
 }
 
 Packet CommandService::errorResponse(const Packet& request, const std::string& message) {
@@ -55,7 +48,7 @@ Packet CommandService::errorResponse(const Packet& request, const std::string& m
     for (std::size_t i = 0; i < count; i++) {
         data[i] = static_cast<std::byte>(message[i]);
     }
-    return factory.criarERROR(nextSequence(request), static_cast<Size>(count), data);
+    return factory.criarERROR(request.getSequence(), static_cast<Size>(count), data);
 }
 
 }  // namespace kcftp
