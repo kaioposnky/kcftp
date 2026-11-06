@@ -1,3 +1,13 @@
+# Binarios de teste: o CMakeLists.txt joga cada tests/<nome>.cpp como ./<nome>
+# na raiz. Regra geral (PRIMEIRA do arquivo, porque a ultima que casa vence):
+# ignora tudo na raiz, depois "des-ignora" diretorios e arquivos com ponto no
+# nome (CMakeLists.txt, README.md, .gitignore, ...). Assim qualquer teste novo
+# ja nasce ignorado, sem editar este arquivo.
+/*
+!/*/
+!/*.*
+!/LICENSE
+
 # Build output
 build/
 build-*/
@@ -17,6 +27,7 @@ compile_commands.json
 # Editors / OS
 .vscode/
 .idea/
+.omp/
 *.swp
 *~
 .DS_Store
