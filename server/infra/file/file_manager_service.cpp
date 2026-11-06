@@ -5,6 +5,9 @@
 #include "common/models/states/app_state.hpp"
 
 #include <algorithm>
+#include <cstdlib>
+#include <filesystem>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -12,13 +15,47 @@ namespace kcftp {
 
 FileManagerService::FileManagerService(AppState* state) : app_state(state) {}
 
+void FileManagerService::initialize() {
+    // home da variável de ambiente do OS (no linux é assim)
+    const char* home = std::getenv("HOME");
+    if (home == nullptr || *home == '\0') {
+        throw std::runtime_error("HOME não está definido");
+    }
+
+    // Esse / no meio é do std::filesystem::path, funciona! (obrigado stackoverflow)
+    const auto root = std::filesystem::path(home) / "kcftp";
+    std::filesystem::create_directories(root);
+    if (!std::filesystem::is_directory(root)) {
+        throw std::runtime_error("A raiz de arquivos não é um diretório");
+    }
+    const auto canonical_root = std::filesystem::canonical(root).string();
+    app_state->set_root_path(canonical_root);
+    app_state->set_current_path(canonical_root);
+}
+
 const std::string& FileManagerService::get_current_path() const {
     return app_state->get_current_path();
 }
 
 // CD
 void FileManagerService::set_current_path(std::string path) {
-    app_state->set_current_path(std::move(path));
+    if (path.empty() || path.find('\0') != std::string::npos || app_state->get_root_path().empty()) {
+        throw std::invalid_argument("Caminho inválido ou serviço não inicializado");
+    }
+
+    const auto root = std::filesystem::canonical(app_state->get_root_path());
+    const auto target = std::filesystem::canonical(std::filesystem::path(app_state->get_current_path()) / path);
+    if (!std::filesystem::is_directory(target)) {
+        throw std::runtime_error("O caminho não é um diretório");
+    }
+
+    auto root_part = root.begin();
+    auto target_part = target.begin();
+    for (; root_part != root.end() && target_part != target.end(); ++root_part, ++target_part) {
+        if (*root_part != *target_part) throw std::runtime_error("Caminho fora da raiz permitida");
+    }
+    if (root_part != root.end()) throw std::runtime_error("Caminho fora da raiz permitida");
+    app_state->set_current_path(target.string());
 }
 
 // LS

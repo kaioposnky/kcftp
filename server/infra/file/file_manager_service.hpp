@@ -15,6 +15,10 @@ class FileManagerService {
     public:
         explicit FileManagerService(AppState* state);
 
+        // Cria ~/kcftp se necessário e define o diretório atual.
+        // Lança exceção se HOME não estiver definido ou a pasta não puder ser criada.
+        void initialize();
+
         /**
         * @brief Devolve o diretório atualmente em uso
         *
@@ -25,7 +29,8 @@ class FileManagerService {
         /**
         * @brief Troca o diretório atual
         *
-        * O caminho não é validado aqui: quem chama decide se ele existe
+        * Resolve o caminho e só altera o estado se for um diretório dentro da raiz.
+        * Lança exceção para caminho inválido, inexistente ou fora da raiz.
         *
         * @param path Novo diretório de trabalho
         */
