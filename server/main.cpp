@@ -4,6 +4,7 @@
 #include "common/models/states/app_state.hpp"
 #include "common/protocol/packet_factory.hpp"
 #include "server/infra/file/file_manager_service.hpp"
+#include "server/services/command_service.hpp"
 #include "server/services/packet_dispatcher.hpp"
 #include "server/services/sync_service.hpp"
 
@@ -39,13 +40,13 @@ int main(int argc, char* argv[]) {
         kcftp::PacketFactory factory(state);
         kcftp::SyncService sync(state, factory);
         kcftp::NetworkService network(socket, codec);
-        kcftp::PacketDispatcher dispatcher(network, sync);
         kcftp::FileManagerService file_manager(&state);
         file_manager.initialize(); // Inicializa a pasta do kcftp
+        kcftp::CommandService commands(file_manager, factory);
+        kcftp::PacketDispatcher dispatcher(network, sync, commands, state);
         std::cout << "Servidor aguardando sincronização em " << interface_name << std::endl;
-        const auto status = dispatcher.listenPacketsLoop();
-        std::cerr << "Erro de comunicação no servidor (" << static_cast<int>(status) << ")\n";
-        return 1;
+        dispatcher.listenPacketsLoop();
+        return 0;
     } catch (const std::exception& error) {
         std::cerr << "Erro no servidor: " << error.what() << '\n';
         return 1;
