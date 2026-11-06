@@ -22,6 +22,10 @@ class PacketFactory {
     Packet criarLS(Sequence sequence, Size size, const Data& incoming_data);
     Packet criarGET(Sequence sequence, Size size, const Data& incoming_data);
     Packet criarPUT(Sequence sequence, Size size, const Data& incoming_data);
+    Packet criarOK(Sequence sequence);
+    Packet criarERROR(Sequence sequence, Size size, const Data& incoming_data);
+    Packet criarCD(Sequence sequence, Size size, const Data& incoming_data);
+
 };
 
 } // namespace kcftp

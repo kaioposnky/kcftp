@@ -12,11 +12,19 @@ Packet PacketFactory::basePacket(Sequence seq, PacketType type, Size size, const
 
 Packet PacketFactory::criarACK(Sequence sequence) {
     // carrega um Data{} vazio porque não há payload
-    return basePacket(sequence, PacketType::ACK, 0, Data{});
+    return basePacket(sequence, PacketType::ACK);
 }
 
 Packet PacketFactory::criarNACK(Sequence sequence) {
-    return basePacket(sequence, PacketType::NACK, 0, Data{}); //mesma coisa do ack, muda o tipo
+    return basePacket(sequence, PacketType::NACK); //mesma coisa do ack, muda o tipo
+}
+
+Packet PacketFactory::criarOK(Sequence sequence) {
+    return basePacket(sequence, PacketType::OK);
+}
+
+Packet PacketFactory::criarERROR(Sequence sequence, Size size, const Data& incoming_data) {
+    return basePacket(sequence, PacketType::ERROR, size, incoming_data);
 }
 
 Packet PacketFactory::createSync(Sequence sequence) {
@@ -49,6 +57,10 @@ Packet PacketFactory::criarGET(Sequence sequence, Size size, const Data& incomin
 
 Packet PacketFactory::criarPUT(Sequence sequence, Size size, const Data& incoming_data) {
     return basePacket(sequence, PacketType::PUT, size, incoming_data);
+}
+
+Packet PacketFactory::criarCD(Sequence sequence, Size size, const Data& incoming_data) {
+    return basePacket(sequence, PacketType::CD, size, incoming_data);
 }
 
 }  // namespace kcftp
