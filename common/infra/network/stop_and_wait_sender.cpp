@@ -41,6 +41,11 @@ NetworkSendResponse StopAndWaitSender::sendAndWaitAck(const Packet& packet){
             }
 
             const Packet& response_packet = *recv.packet;
+            // A resposta precisa vir de quem recebeu o pacote tem que ser para nós
+            const auto& sent_addresses = packet.getAddresses();
+            const auto& response_addresses = response_packet.getAddresses();
+            if (response_addresses.sender_address != sent_addresses.receiver_address ||
+                response_addresses.receiver_address != sent_addresses.sender_address) continue;
             if (response_packet.getSequence() != packet.getSequence()) continue;
             if (response_packet.getType() == PacketType::NACK) break;
             if (response_packet.getType() == PacketType::ERROR){

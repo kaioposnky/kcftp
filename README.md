@@ -120,6 +120,7 @@ Retransmissão por NACK/timeout faz parte do para-e-espera ainda em implementaç
 - `NACK` é da camada de transmissão: quadro corrompido ou fora de ordem, pedindo retransmissão. O processamento do comando nunca gera `NACK`.
 - `ERROR` é erro de processamento, com mensagem em `Data`: diretório inexistente, caminho fora da raiz, payload inválido etc.
 - A resposta usa a **mesma sequência do pedido**. Isso não está especificado no enunciado; foi adotado para casar pedido e resposta sem precisar de `+1`.
+- No para-e-espera unicast, a resposta também precisa vir do destinatário do pacote enviado e ser endereçada ao remetente; respostas de outros endereços são ignoradas.
 - `CD` válido responde `OK`; falha responde `ERROR`. Não há `ACK` antes da resposta.
 - Payload do `CD`: caminho em UTF-8, sem terminador nulo, `Size` entre 1 e 117 bytes. Caminho maior que 117 bytes é recusado com `ERROR`.
 
