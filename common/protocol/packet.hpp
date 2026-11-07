@@ -60,6 +60,13 @@ using StartMark = uint8_t;
 // Número de sequência: 4 bits
 using Sequence = uint8_t;
 
+inline constexpr Sequence MAX_SEQUENCE = 15;
+
+// Depois de 15, a sequência volta para 0
+inline constexpr Sequence nextSequence(Sequence sequence) {
+    return sequence == MAX_SEQUENCE ? 0 : static_cast<Sequence>(sequence + 1);
+}
+
 // CRC de 4 bytes: checagem de integridade do pacote
 using CRC = uint32_t;
 
@@ -172,7 +179,7 @@ class Packet {
 
         // Validar valor de sequência do pacote
         bool validSequence() const {
-            return sequence <= 15; // É válido se usa apenas os 4 bits menos significativos
+            return sequence <= MAX_SEQUENCE; // A sequência ocupa 4 bits
         }
 
         // Validar tipo do pacote

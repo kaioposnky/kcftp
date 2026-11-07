@@ -45,9 +45,8 @@ client/       # código do cliente
 
 ## Pendências
 
-- [ ] Completar o para-e-espera no envio de respostas multi-pacote (dispatcher + `StopAndWaitSender`).
 - [ ] Implementar `handleGet` e `resolve_file_path` (stream de GET).
-- [ ] Implementar `LS` com resposta multi-pacote (reusa o stream do serviço).
+- [ ] Retransmitir o pedido de `LS`/`GET` repetido enquanto um stream está em andamento e rejeitar ACK fora da sequência esperada (guardar o pedido que originou o stream).
 - [ ] Implementar `PUT`: receber `START`/`DATA`/`END`, gravar e deduplicar por sequência.
 - [ ] Implementar a interface visual do cliente e o envio/ACK dos comandos.
 - [ ] Adicionar alvo do servidor no CMake (hoje `server/` não entra no build).
@@ -124,12 +123,12 @@ Retransmissão por NACK/timeout faz parte do para-e-espera ainda em implementaç
 - `CD` válido responde `OK`; falha responde `ERROR`. Não há `ACK` antes da resposta.
 - Payload do `CD`: caminho em UTF-8, sem terminador nulo, `Size` entre 1 e 117 bytes. Caminho maior que 117 bytes é recusado com `ERROR`.
 
-## Fluxo multi-pacote (GET/LS) — pendente
+## Fluxo multi-pacote (GET/LS)
 
-O esqueleto do stream já existe no `CommandService` (`nextResponse()`/`abortResponse()` e os builders `START`/`DATA`/`END`), mas o comando e o envio ainda não estão ligados.
+O `CommandService` obtém a listagem do `LS` e passa o conteúdo e a sequência inicial para `sendData()`, que envia os pacotes usando o `StopAndWaitSender`. O `GET` ainda não está ligado e o cliente que consome o stream ainda não existe.
 
 ```text
-Cliente  -> GET "arquivo"        (seq s)
+Cliente  -> LS                   (seq s)
 Servidor -> START_TRANSMISSION   (seq s)      ou ERROR
 Cliente  -> ACK                  (seq s)
 Servidor -> DATA                 (seq s+1)    ; Cliente -> ACK (s+1)
@@ -137,10 +136,10 @@ Servidor -> DATA                 (seq s+1)    ; Cliente -> ACK (s+1)
 Servidor -> END_TRANSMISSION     (seq s+n)    ; Cliente -> ACK (s+n)
 ```
 
-- `START`/`DATA`/`END` são confirmados com `ACK`; `ACK`/`NACK`/`OK`/`ERROR` são terminais.
-- O servidor envia o stream com `StopAndWaitSender`; se um ACK não chegar, o dispatcher aborta com `abortResponse()`.
+- `START`/`DATA`/`END` são confirmados com `ACK`; `ACK`/`NACK`/`OK`/`ERROR` são terminais. No `StopAndWaitSender`, `ACK` e `OK` (mesma sequência) encerram a espera com sucesso (`Acknowledged`/`Completed`) e `ERROR` encerra com `RemoteError`.
+- Enquanto o `LS` está sendo enviado, o dispatcher aguarda a conclusão do comando e só o para-e-espera lê o socket. Se um pacote não for confirmado após as tentativas, o envio é interrompido.
 - Falta `handleGet` (valida nome, abre o arquivo e devolve `START`) e `FileManagerService::resolve_file_path` (resolve o caminho e confina na raiz).
-- `LS` reusa o mesmo stream, com a listagem em memória em vez do arquivo.
+- `LS` usa a listagem em memória: um nome por linha, fatiada em `DATA` de até 117 bytes. O cliente ainda precisa juntar os bytes antes de interpretar o texto; o buffer combinado proposto começa em 256 bytes, dobra e tem teto de 1 MiB. Diretório vazio envia `START`, um `DATA` de tamanho 0 e `END`.
 - `PUT` é o inverso: `OK` ao comando, cliente manda `START`/`DATA`/`END`, servidor confirma cada um com `ACK` e responde `OK`/`ERROR` no fim; precisa deduplicar por sequência para não gravar duas vezes.
 
 ## Interface do cliente

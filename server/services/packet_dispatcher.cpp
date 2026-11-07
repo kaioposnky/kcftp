@@ -34,6 +34,7 @@ bool PacketDispatcher::send_packet(const Packet& packet) {
     return network.sendPacket(packet) == PacketIoStatus::Ok;
 }
 
+
 void PacketDispatcher::listenPacketsLoop() {
     while (true) {
         // Checa se o socket está aberto, se não, reabre e tenta novamente

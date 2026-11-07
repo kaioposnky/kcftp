@@ -11,6 +11,7 @@ namespace kcftp {
 // Resultado do envio do pacote
 enum class NetworkSendStatus {
     Acknowledged, // Recebeu o ACK
+    Completed,    // Recebeu OK, comando não tem ACK
     Timeout,      // Não teve resposta, Timeout
     SocketError,  // Deu erro ao enviar ou receber pelo socket
     ProtocolError,// A resposta recebida não era válida para o protocolo

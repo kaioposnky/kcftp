@@ -1,48 +1,20 @@
 #include "server/services/command_service.hpp"
 
 #include <algorithm>
-#include <cstddef>
 #include <exception>
-#include <stdexcept>
 
 namespace kcftp {
 
-CommandService::CommandService(FileManagerService& files, PacketFactory& factory)
-    : factory(factory), files(files) {}
+CommandService::CommandService(FileManagerService& files, PacketFactory& factory, StopAndWaitSender& sender)
+    : files(files), factory(factory), sender(sender) {}
 
 std::optional<Packet> CommandService::processPacket(const Packet& packet) {
-    // comando novo, descarta stream anterior e começa a resposta
-    // na mesma sequência do pedido
-    if (packet.isCommand()) {
-        resetStream();
-        next_sequence = packet.getSequence();
-    }
-    return dispatch(packet);
-}
-
-std::optional<Packet> CommandService::nextResponse() {
-    // qualquer erro de leitura no meio do stream vira ERROR
-    try {
-        return advanceStream();
-    } catch (const std::exception& ex) {
-        return failStream(ex.what());
-    }
-}
-
-void CommandService::abortResponse() {
-    resetStream();
-}
-
-std::optional<Packet> CommandService::dispatch(const Packet& packet) {
     switch (packet.getType()) {
         case PacketType::CD:
             return handleCd(packet);
-
         case PacketType::LS:
-        case PacketType::GET:
-        case PacketType::PUT:
+            return handleLS(packet);
         default:
-            // LS, GET e PUT entram nos próximos passos.
             return std::nullopt;
     }
 }
@@ -61,92 +33,59 @@ std::optional<Packet> CommandService::handleCd(const Packet& packet) {
     }
 }
 
-std::optional<Packet> CommandService::advanceStream() {
-    switch (stream) {
-        case Stream::File:
-            return nextFilePacket();
-
-        case Stream::None:
-        case Stream::Listing:
-            // Listing entra com o LS
-            return std::nullopt;
+std::optional<Packet> CommandService::handleLS(const Packet& packet) {
+    std::string listing; // Variável que salva o output inteiro da lista de arquivos
+    try {
+        listing = files.get_current_dir_files();
+    } catch (const std::exception& ex) {
+        return errorResponse(packet, ex.what());
     }
+
+    sendData(listing, packet.getSequence());
     return std::nullopt;
 }
 
-std::optional<Packet> CommandService::nextFilePacket() {
-    // sem arquivo aberto não tem o que mandar
-    if (!sending_file.has_value()) return std::nullopt;
-
-    // primeira chamada do stream: abre a transmissão com START
-    if (!stream_started) {
-        stream_started = true;
-        return startPacket(takeSequence());
+bool CommandService::sendData(const std::string& content, Sequence sequence) {
+    // Cada pacote precisa ser confirmado antes de enviar o próximo
+    const auto start = factory.criarSTART_TRANSMISSION(sequence);
+    if (sender.sendAndWaitAck(start).status != NetworkSendStatus::Acknowledged){
+        return false;
     }
 
-    // lê no máximo 117 bytes; se voltou vazio é porque o arquivo acabou
-    const auto chunk = sending_file->read_bytes(file_offset, file_offset + Packet::DATA_MAX);
-    if (chunk.empty()) return endPacket(takeSequence());
+    // Guarda onde paramos no conteúdo, pra saber de onde começar o próximo pedaço
+    std::size_t offset = 0;
+    do {
+        // Cada DATA leva até 117 bytes, o último pode ser menor
+        sequence = nextSequence(sequence);
+        // menor valor possível para no último pacote não precisar usar todos os 117 bytes no envio
+        const auto count = std::min<std::size_t>(Packet::DATA_MAX, content.size() - offset);
+        Data data{};
+        // Copia esse pedaço do conteúdo pro Data do pacote
+        for (std::size_t i = 0; i < count; ++i)
+            data[i] = static_cast<std::byte>(content[offset + i]);
 
-    file_offset += chunk.size();
-    return dataPacket(takeSequence(), chunk);
+        // Se não receber o ACK, para aqui e não manda o resto
+        const auto data_packet = factory.criarDATA(sequence, static_cast<Size>(count), data);
+        if (sender.sendAndWaitAck(data_packet).status != NetworkSendStatus::Acknowledged)
+            return false;
+        // Anda o tanto que enviou pra pegar o próximo pedaço
+        offset += count;
+    } while (offset < content.size()); // conteúdo vazio ainda manda um DATA de tamanho 0
+
+    // Acabou o conteúdo, manda END e espera o ACK
+    sequence = nextSequence(sequence);
+    const auto end = factory.criarEND_TRANSMISSION(sequence);
+    return sender.sendAndWaitAck(end).status == NetworkSendStatus::Acknowledged;
 }
 
-Packet CommandService::failStream(const std::string& message) {
-    // o stream já era, mas ainda dá pra avisar o cliente com ERROR
-    const Packet error = errorPacket(takeSequence(), message);
-    resetStream();
-    return error;
-}
-
-Sequence CommandService::takeSequence() {
-    // pega a atual e já deixa a próxima pronta pra quem chamar depois
-    const Sequence current = next_sequence;
-    next_sequence = static_cast<Sequence>((next_sequence + 1) & 0x0F);
-    return current;
-}
-
-void CommandService::resetStream() {
-    stream = Stream::None;
-    stream_started = false;
-    sending_file.reset();  // fecha o arquivo se tiver aberto
-    file_offset = 0;
-}
-
-Packet CommandService::startPacket(Sequence sequence) {
-    return factory.criarSTART_TRANSMISSION(sequence);
-}
-
-Packet CommandService::dataPacket(Sequence sequence, const std::vector<char>& content) {
-    // quem chama não pode passar de 117; cortar calado esconderia bug
-    if (content.size() > Packet::DATA_MAX) {
-        throw std::length_error("conteúdo maior que o limite de 117 bytes");
-    }
-
-    Data data{};
-    for (std::size_t i = 0; i < content.size(); i++) {
-        data[i] = static_cast<std::byte>(content[i]);
-    }
-    return factory.criarDATA(sequence, static_cast<Size>(content.size()), data);
-}
-
-Packet CommandService::endPacket(Sequence sequence) {
-    return factory.criarEND_TRANSMISSION(sequence);
-}
-
-Packet CommandService::errorPacket(Sequence sequence, const std::string& message) {
+Packet CommandService::errorResponse(const Packet& request, const std::string& message) {
     Data data{};
     // Para cada caracter da mensagem é feita uma conversão para byte simples
     const auto count = std::min<std::size_t>(message.size(), Packet::DATA_MAX);
     for (std::size_t i = 0; i < count; i++) {
         data[i] = static_cast<std::byte>(message[i]);
     }
-    return factory.criarERROR(sequence, static_cast<Size>(count), data);
-}
-
-Packet CommandService::errorResponse(const Packet& request, const std::string& message) {
-    // é resposta de um pedido, então usa a sequência dele
-    return errorPacket(request.getSequence(), message);
+    return factory.criarERROR(request.getSequence(), static_cast<Size>(count), data);
 }
 
 }  // namespace kcftp

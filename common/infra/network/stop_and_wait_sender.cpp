@@ -46,6 +46,10 @@ NetworkSendResponse StopAndWaitSender::sendAndWaitAck(const Packet& packet){
             if (response_packet.getType() == PacketType::ERROR){
                 return { NetworkSendStatus::RemoteError, recv.size, "Remote reported ERROR" };
             }
+            // comando não tem ACK, o OK com a mesma sequência já serve de confirmação
+            if (response_packet.getType() == PacketType::OK){
+                return { NetworkSendStatus::Completed, recv.size, "OK received" };
+            }
             if (response_packet.getType() == PacketType::ACK){
                 return { NetworkSendStatus::Acknowledged, recv.size, "ACK received" };
             }

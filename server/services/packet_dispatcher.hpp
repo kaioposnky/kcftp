@@ -9,8 +9,8 @@ namespace kcftp {
 
 class PacketDispatcher {
 public:
-    PacketDispatcher(NetworkService& network, SyncService& sync, CommandService& commands,
-                     const AppState& state);
+    PacketDispatcher(NetworkService& network, SyncService& sync,
+                     CommandService& commands, const AppState& state);
 
     void listenPacketsLoop();
 
