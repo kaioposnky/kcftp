@@ -1,4 +1,4 @@
-#include "common/infra/network_status.hpp"
+#include "common/infra/network/network_status.hpp"
 
 #include <ifaddrs.h>
 #include <net/if.h>
@@ -55,6 +55,13 @@ std::vector<NetworkStatus> NetworkStatus::allCards() {
     freeifaddrs(ifaddr);
 
     return vectorCards;
+}
+
+std::optional<NetworkStatus> NetworkStatus::findCard(const std::string& name) {
+    for (const auto& card : allCards()) {
+        if (card.getNetworkCardName() == name) return card;
+    }
+    return std::nullopt;
 }
 
 // func dedicada a imprimir os dados de uma única placa

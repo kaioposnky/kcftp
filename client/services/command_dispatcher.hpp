@@ -1,0 +1,54 @@
+#pragma once
+
+#include "common/infra/network/network_service.hpp"
+#include "common/infra/network/stop_and_wait_sender.hpp"
+#include "common/protocol/packet_factory.hpp"
+
+#include <string>
+
+namespace kcftp {
+
+struct ListDirectoryResult {
+    NetworkSendStatus status;
+    std::string content;
+    std::string message;
+};
+
+class CommandDispatcher {
+public:
+    CommandDispatcher(PacketFactory& factory, StopAndWaitSender& sender, NetworkService& network, Sequence sequence);
+
+    // Monta e envia o CD para o servidor da sessão
+    NetworkSendResponse changeDirectory(const std::string& path);
+    // Pede o LS e junta os DATA recebidos até o END; Completed significa listagem inteira
+    ListDirectoryResult listDirectory();
+    // Devolve a sequência atual e prepara a próxima
+    Sequence getSequence();
+
+private:
+    // Cuida da sequência e encapsula acesso a ela (segurança/ antiburro)
+    class SequenceCounter {
+    public:
+        explicit SequenceCounter(Sequence initial) : value(initial) {}
+        Sequence take() {
+            const Sequence current = value;
+            value = nextSequence(value);
+            return current;
+        }
+        void after(Sequence received) { value = nextSequence(received); }
+
+    private:
+        Sequence value;
+    };
+
+    // Espera o próximo pacote do servidor da sessão; pacote corrompido volta como InvalidPacket
+    PacketReceiveResult waitServerPacket(const Packet& request);
+    ListDirectoryResult receiveData2(const Packet& request, const Packet& start);
+
+    PacketFactory& factory;
+    StopAndWaitSender& sender;
+    NetworkService& network;
+    SequenceCounter sequence;
+};
+
+}  // namespace kcftp

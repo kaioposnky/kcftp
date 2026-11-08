@@ -1,6 +1,6 @@
 #pragma once
 
-#include "server/models/file.hpp"
+#include "common/models/file.hpp"
 #include <cstddef>
 #include <filesystem>
 #include <fstream>

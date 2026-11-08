@@ -43,129 +43,140 @@ client/       # código do cliente
    `recv`/`send` (isso é papel da infra).
 4. `main.cpp` — só composição. Se passar de ~50 linhas, algo vazou para ele.
 
-VALIDACAO CRC
+## Pendências
+
+- [ ] Implementar `handleGet` e `resolve_file_path` (stream de GET).
+- [ ] Retransmitir o pedido de `LS`/`GET` repetido enquanto um stream está em andamento e rejeitar ACK fora da sequência esperada (guardar o pedido que originou o stream).
+- [ ] Implementar `PUT`: receber `START`/`DATA`/`END`, gravar e deduplicar por sequência.
+- [ ] Implementar a interface visual do cliente e o envio/ACK dos comandos.
+- [ ] Adicionar alvo do servidor no CMake (hoje `server/` não entra no build).
+- [ ] Definir o comportamento de inicialização quando o socket raw não abre.
+- [ ] Confirmar no protocolo definido em sala quais campos entram na paridade vertical. A implementação atual calcula e compara 32 bits sobre todos os bytes válidos de `Data`.
+
+`PacketFactory` recebe uma referência ao `AppState` e usa os MACs local e remoto
+armazenados nele para montar pacotes. Configure os dois endereços antes do envio;
+o estado deve existir enquanto a fábrica for utilizada.
+
+## Inicialização do cliente
+
+O cliente recebe o nome da interface como argumento e busca um servidor por `SYNC` em broadcast antes de iniciar o terminal. Ele faz até três envios, com prazo por tentativa igual ao timeout da rede multiplicado pelo número da tentativa; respostas `BUSY` não encerram a espera. Se nenhum servidor aceitar, ou houver erro de rede, o programa encerra.
+
+Ao sair normalmente do terminal, o cliente envia `CLOSE` e aguarda `CLOSED`, com até três tentativas. Sem confirmação, informa a falha; uma queda abrupta ainda pode deixar o servidor ocupado. A descoberta, o `CD` e o encerramento foram verificados com interfaces virtuais; o teste com placas físicas permanece pendente.
+
+O servidor mostra o MAC do cliente quando aceita ou encerra uma sessão; retransmissões do mesmo pedido não geram nova mensagem.
+O dispatcher também mostra o tipo e a sequência de cada comando aceito da sessão e, quando há resposta direta, informa seu tipo e se o envio teve sucesso. A transmissão de `LS` não é uma resposta direta nesse dispatcher.
+
+Se mais de um servidor aceitar o broadcast, o cliente escolhe o primeiro, mas os demais ainda podem ficar reservados. A liberação dessas reservas depende de uma decisão de protocolo.
+
+O `CommandDispatcher` do cliente coordena o `CD`: cria o pacote pela fábrica e usa o para-e-espera. O controller mostra o resultado, inclusive a mensagem de `ERROR` recebida do servidor. `GET` e `PUT` do terminal ainda não estão integrados.
+
+## LS no cliente
+
+O `listDirectory()` envia o pedido `LS` e aguarda `ERROR` ou o primeiro `DATA`. Cada `DATA` é confirmado com `ACK`; o servidor encerra enviando `END` sem aguardar ACK. Os bytes válidos são juntados num buffer de até 1 MiB.
+
+- Um `DATA` repetido recebe outro ACK, sem duplicar conteúdo.
+- Pacotes inválidos são descartados; o cliente aguarda retransmissão.
+- Se o `END` se perder, o cliente encerra por timeout sem devolver listagem parcial.
+- Diretório vazio envia um `DATA` de tamanho 0 antes do `END`.
+
+O cliente e o servidor usam `FileManagerService` em `common/`, cada um com seu próprio estado e raiz `~/kcftp`. No cliente, `lls` lista e `lcd` altera o diretório local. O prompt mostra `L:` para o caminho local e `R:` para o remoto; ambos começam em `~/kcftp`.
+
+O caminho remoto exibido é calculado a partir dos comandos `cd` aceitos, não do caminho canônico do servidor. Links simbólicos podem fazer essa indicação divergir; se um caminho absoluto for aceito, `R:` passa a `indisponível`. Caminhos locais e remotos não são sincronizados entre máquinas.
+
+## Fluxo de recebimento — rascunho
+
+```mermaid
+flowchart TD
+    A[Receber quadro Ethernet] --> B[Desserializar pacote]
+    B --> C{Tamanho, CRC, tipo e endereços válidos?}
+    C -- Não --> D[Descartar pacote]
+    D --> E[NACK se for possível identificar a origem]
+    C -- Sim --> F[Checar sequência]
+    F --> G{Pacote esperado ou retransmissão?}
+    G -- Duplicado já aceito --> H[ACK novamente; não reprocessar]
+    G -- Fora da sequência --> I[NACK; aguardar pacote esperado]
+    G -- Esperado --> J[Registrar aceitação]
+    J --> K[Enviar ACK]
+    K --> L{Tipo de pacote}
+    L -- Comando --> M[Executar comando]
+    L -- DATA --> N[Acrescentar dados ao buffer]
+    M --> O{Operação concluída?}
+    N --> O
+    O -- Não --> P[Aguardar próximo pacote]
+    O -- Sim --> Q[Responder OK ou ERROR]
+```
+
+Sequência, duplicatas e momento exato do ACK ainda dependem da implementação do para-e-espera. ACK confirma aceitação do pacote; `OK`/`ERROR` informa o resultado da operação.
 
 
-VER COMO SELECIONAR PLACA DE REDE
+## Fluxo de envio — rascunho
+
+```mermaid
+flowchart TD
+    A[Cliente envia GET, PUT, LS ou CD] --> B[Servidor valida e confirma pacote]
+    B --> C{Comando}
+    C -- GET --> D[Servidor envia arquivo]
+    C -- PUT --> E[Cliente envia arquivo]
+    C -- LS --> F[Servidor prepara listagem]
+    C -- CD --> G[Servidor altera diretório remoto]
+    D --> H[START_TRANSMISSION, DATA, END_TRANSMISSION]
+    E --> H
+    H --> I[ACK por pacote; para-e-espera]
+    F --> J[Resposta do comando]
+    G --> J
+    I --> J
+    J --> K[Cliente recebe resultado: OK ou ERROR]
+```
+
+Retransmissão por NACK/timeout faz parte do para-e-espera ainda em implementação. Formato das respostas, especialmente `LS`, e estados da transferência ainda pendentes.
+
+## Comando CD — decisões de projeto
+
+- O `Data` do pacote `CD` contém diretamente o caminho codificado em UTF-8, sem o texto `cd ` nem terminador nulo. `Size` informa o número de bytes válidos; padding não faz parte do caminho.
+- O caminho deve caber em `Data` (até 117 bytes). Em UTF-8, caracteres podem ocupar mais de um byte.
+- Caminhos relativos são interpretados a partir do diretório atual. Cada aplicação mantém seu diretório atual no estado, inclusive para operações locais.
+- A navegação fica limitada a uma pasta raiz permitida. A implementação deve impedir a saída dessa raiz, inclusive por `..` ou links simbólicos.
+- A raiz padrão é `~/kcftp`, no diretório pessoal do usuário que executa a aplicação; o caminho pode ser configurado por argumento.
+- `FileManagerService::initialize()` cria `~/kcftp` se necessário e guarda a raiz canônica e o diretório atual no `AppState`; falhas são comunicadas por exceção. A chamada na inicialização da aplicação e a configuração por argumento ainda faltam.
+- `FileManagerService::set_current_path()` resolve o caminho e verifica se é um diretório dentro da raiz antes de atualizar o estado. Essa verificação não impede uma troca concorrente de links entre a validação e o uso posterior.
+- O processamento do pacote `CD` está implementado no `CommandService`; o contrato de resposta está na seção seguinte.
+
+## Contrato de resposta dos comandos
+
+- O comando **não** é confirmado com `ACK`: a própria resposta (`OK`/`ERROR`) já indica que o servidor recebeu e processou. Não existe ACK de resposta — ACK-de-ACK não termina.
+- `NACK` é da camada de transmissão: quadro corrompido ou fora de ordem, pedindo retransmissão. O processamento do comando nunca gera `NACK`.
+- `ERROR` é erro de processamento, com mensagem em `Data`: diretório inexistente, caminho fora da raiz, payload inválido etc.
+- A resposta usa a **mesma sequência do pedido**. Isso não está especificado no enunciado; foi adotado para casar pedido e resposta sem precisar de `+1`.
+- No para-e-espera unicast, a resposta também precisa vir do destinatário do pacote enviado e ser endereçada ao remetente; respostas de outros endereços são ignoradas.
+- `CD` válido responde `OK`; falha responde `ERROR`. Não há `ACK` antes da resposta.
+- Payload do `CD`: caminho em UTF-8, sem terminador nulo, `Size` entre 1 e 117 bytes. Caminho maior que 117 bytes é recusado com `ERROR`.
+
+## Fluxo multi-pacote (GET/LS)
+
+O `CommandService` obtém a listagem do `LS` e passa o conteúdo e a sequência inicial para `sendData()`, que envia os pacotes usando o `StopAndWaitSender`. O `GET` ainda não está ligado e o cliente que consome o stream ainda não existe.
+
+```text
+Cliente  -> LS                   (seq s)
+Servidor -> START_TRANSMISSION   (seq s)      ou ERROR
+Cliente  -> ACK                  (seq s)
+Servidor -> DATA                 (seq s+1)    ; Cliente -> ACK (s+1)
+...
+Servidor -> END_TRANSMISSION     (seq s+n)    ; Cliente -> ACK (s+n)
+```
+
+- `START`/`DATA`/`END` são confirmados com `ACK`; `ACK`/`NACK`/`OK`/`ERROR` são terminais. No `StopAndWaitSender`, `ACK` e `OK` (mesma sequência) encerram a espera com sucesso (`Acknowledged`/`Completed`) e `ERROR` encerra com `RemoteError`.
+- Enquanto o `LS` está sendo enviado, o dispatcher aguarda a conclusão do comando e só o para-e-espera lê o socket. Se um pacote não for confirmado após as tentativas, o envio é interrompido.
+- Falta `handleGet` (valida nome, abre o arquivo e devolve `START`) e `FileManagerService::resolve_file_path` (resolve o caminho e confina na raiz).
+- `LS` usa a listagem em memória: um nome por linha, fatiada em `DATA` de até 117 bytes. O cliente ainda precisa juntar os bytes antes de interpretar o texto; o buffer combinado proposto começa em 256 bytes, dobra e tem teto de 1 MiB. Diretório vazio envia `START`, um `DATA` de tamanho 0 e `END`.
+- `PUT` é o inverso: `OK` ao comando, cliente manda `START`/`DATA`/`END`, servidor confirma cada um com `ACK` e responde `OK`/`ERROR` no fim; precisa deduplicar por sequência para não gravar duas vezes.
+
+## Interface do cliente
+
+Definir a interação no terminal e a execução dos comandos remotos.
 
 
-PIPELINE RECEBIMENTO E PROCESSAMENTO DE PACOTES
-  -> RECEBE BUFFER PARA COLOCAR OS DADOS DO PAYLOAD DOS PACOTES
-  -> CRIAR FILA DE ORDEM DE SEQUÊNCIA (usar endereço dela)
-  -> DEFINIR COMO FAZER LEITURA DE PACOTES
-    -> SUBPROCESS, LOOP INFINITO COM FILA
-    -> FUNÇÃO PARA LEITURA DE DADOS NA REDE DE FORMA CONTÍNUA
-  -> DESSERIALIZAÇÃO DOS BYTES DO PACOTE
-  -> VALIDAÇÕES BÁSICAS DO PACOTE (na classe do pacote, quase pronta essa parte :) )
-    -> VALIDAR START_MARK
-    -> VALIDAR TAMANHO
-    -> VALIDAR CRC
-    -> VALIDAR TIPO
-    -> VALIDAR ENDEREÇOS
-  -> SE TODAS AS VALIDAÇÕES PASSAREM
-    -> SEGUE O FLUXO (o ACK sai no fim, depois de validar a sequência; evita dois ACKs para o mesmo pacote)
-  -> SE NÃO PASSAR NAS VALIDAÇÕES
-    -> DESCARTA E VOLTA PARA A LEITURA, NÃO CONTINUA O FLUXO
-    -> ENVIA NACK PARA DIZER QUE O PACOTE NÃO É VÁLIDO (só se der para identificar o destino; se o pacote está todo corrompido, o emissor recupera no timeout)
-  -> CHECA SE PACOTE JÁ FOI ACEITO (seria duplicado: olhar o último aceito/registro de sequência, não só a fila — depois que o pacote sai da fila ele não pode contar como novo)
-    -> SE JÁ FOI ACEITO, RESPONDE ACK DE NOVO E DESCARTA SEM EXECUTAR/GRAVAR DUAS VEZES
-  -> SINCRONIZAR PREÂMBULO (no fio ele serve para achar o começo do quadro; reconhecer o campo no software não é acertar o relógio das máquinas, isso é da camada física — padrão exigido ainda a confirmar)
-  -> CHECAR SE O PACOTE JÁ ESTÁ NA FILA
-  -> GUARDAR PACOTES QUE CHEGAM EM UMA FILA COM JANELA DESLIZANTE PARA FLUXOS SEGUINTES
-  -> FLUXO DE VALIDAÇÃO DOS PACOTES VIA CRC EM BATCH de N pacotes (seria bom tirar essa dúvida com o professor)
-    -> IMPLEMENTAR PARIDADE VERTICAL PAR PARA O CRC, RECEBE N BYTES DE CRC DE N PACOTES EM BATCH COM JANELA DESLIZANTE
-    -> SE O CRC NÃO FOR VÁLIDO
-      -> DESCARTA O PACOTE
-      -> ENVIA NACK PARA DIZER QUE O PACOTE NÃO É VÁLIDO
-  -> GUARDAR PACOTES NUMA FILA DE ORDEM DE SEQUÊNCIA
-  -> FLUXO DE VALIDAÇÃO DA SEQUENCIALIZAÇÃO DO PACOTE
-    -> CHECAR SE O PACOTE ATUAL É O PRÓXIMO NA FILA DE SEQUÊNCIA
-      -> SE SIM, COLOCA ELE NA FILA DE SEQUÊNCIA E RETIRA O PRÓXIMO PACOTE DA FILA COM JANELA DESLIZANTE E CHECA
-      -> SE NÃO, GUARDA O PACOTE FORA DE ORDEM NA FILA COM JANELA DESLIZANTE E PEDE A ESPERADA COM NACK (não entrega e não avança a esperada)
-  -> REGISTRA A SEQUÊNCIA ACEITA ANTES DE MANDAR O ACK (ACK só depois de já saber que o pacote é único)
-  -> ENVIA ACK PARA DIZER QUE O PACOTE FOI RECEBIDO E VALIDADO
-  -> SE PACOTE.EXPECTSDATA()
-    -> ESCREVER DATA NO BUFFER
-  -> CHECA SE O PACOTE É DO TIPO END_TRANSMISSION
-    -> SE SIM, RETORNA O TAMANHO DE TUDO QUE FOI ESCRITO NO BUFFER 
-  -> ACK AQUI QUER DIZER "PACOTE ACEITO"; OK (3) QUER DIZER "OPERAÇÃO CONCLUÍDA" — NÃO SÃO A MESMA COISA
-  -> AQUI VIRIA A REGRA DE NEGÓCIO DE CADA UM DOS TIPOS QUE O PACOTE CARREGA
-    -> PACKETRECEIVERHANDLER CUIDA DO QUE IRÁ ACONTECER A PARTIR DAQUI
-  -> FIM
+Funcionalidades para o futuro:
 
-PIPELINE ENVIO DE PACOTES
-  -> BASE DE ENVIO DOS PACOTES:
-    -> AGORA PRECISAMOS LIDAR COM O COMPORTAMENTO DE CADA UM DOS COMANDOS
-      -> TOMADA DE DECISÃO DO PACKETTRANSMITTERHANDLER (quem define as regras para cada tipo de pacote)
-      -> **AQUI VIRIA A REGRA DE NEGÓCIO DE CADA UM DOS TIPOS QUE O PACOTE CARREGA ABAIXO ESTÁ UM EXEMPLO DO QUE PODE SER FEITO, NÃO QUE ISSO IRÁ PARA A VERSÃO FINAL**
-        -> BLOCO TRY CATCH
-          -> TRY
-            -> CRIA UM BUFFER PARA O PAYLOAD (campo dados)
-            -> SWITCH PACKET.TYPE (esse switch provavelmente viria numa função junto com a espera do ack e tratamento de erro do nack)
-              -> CASE GET:
-                -> MONTAR PACOTE VIA PACKETBUILDER E ENVIAR PACOTE DO TIPO GET (8) PARA DESTINO
-                -> QUEM MANDA OS DADOS É O DESTINO (nós recebemos e gravamos)
-              -> CASE PUT:
-                -> MONTAR PACOTE VIA PACKETBUILDER E ENVIAR PACOTE DO TIPO PUT (9) PARA DESTINO
-                -> QUEM MANDA OS DADOS SOMOS NÓS (destino recebe e grava)
-              -> CASE CD:
-                -> MONTAR PACOTE VIA PACKETBUILDER E ENVIAR PACOTE DO TIPO CD (7) PARA DESTINO
-                -> DESTINO SÓ RESPONDE OK (3) OU ERROR (2): não entra no loop de DATA
-              -> CASE LS:
-                -> MONTAR PACOTE VIA PACKETBUILDER E ENVIAR PACOTE DO TIPO LS (6) PARA DESTINO
-                -> DESTINO DEVOLVE A LISTAGEM (formato do texto ainda a definir)
-            -> ESPERA RECEBER PACOTE DO TIPO ACK (0) DO DESTINO (só podemos iniciar transmissão de dados após destino mandar um ack)
-            -> ESSE ACK SÓ DIZ QUE O DESTINO ACEITOU O PACOTE; O RESULTADO DO COMANDO VEM DEPOIS EM OK (3) OU ERROR (2)
-            **A PARTIR DAQUI, PRECISAMOS DE UMA FUNÇÃO QUE PEGUE UM PACOTE, ENVIE, ESPERA O ACK E JÁ LIDA COM NACK E ERROR, TODA VEZ QUE PRECISARMOS USAR ESSA FUNÇÃO VOU DEIXAR UM "`'`" do lado**
-            -> TRATAMENTO DE PACOTES
-              -> SE RECEBER ACK (0), PROSSEGUIR
-              -> SE RECEBER NACK (1), REENVIA O MESMO PACOTE (MESMA SEQUÊNCIA) ATÉ O LIMITE DE TENTATIVAS, EM VEZ DE RECURSÃO SEM FIM
-              -> SE RECEBER ERRO (2), IRÁ SAIR DO BLOCO TRY E IR PARA O BLOCO CATCH
-            -> AGORA QUE O DESTINO SABE QUAL O COMANDO, PODEMOS INICIAR O LOOP DE TRANSMISSAO DE DADOS
-            -> MONTAR PACOTE VIA PACKETBUILDER E ENVIAR PACOTE DO TIPO START_TRANSMISSION (4) PARA DESTINO '
-            -> LOOP PARA TRANSMITIR OS PACOTES DO TIPO DATA (10)
-              -> CURSOR PARA LER DADOS DO BUFFER DE PAYLOAD
-              -> SÓ AVANÇA O CURSOR DEPOIS DO ACK DAQUELE TRECHO (em NACK/timeout, reenvia o mesmo trecho)
-              -> CHECA SE O CURSOR CHEGOU NO FINAL DO BUFFER DE PAYLOAD
-                -> SE SIM, ENVIAR PACOTE DO TIPO END_TRANSMISSION (5) PARA DESTINO ' ESPERA O ACK DE VOLTA' E RETORNA 
-              -> SE NÃO, MONTAR PACOTE VIA PACKETBUILDER E ENVIAR PACOTE DO TIPO DATA (10) PARA DESTINO '
-            -> SE RECEBER PACOTE DO TIPO OK (3), FIM DA TRANSMISSÃO
-            -> OK/ERROR SÃO A CONCLUSÃO DA OPERAÇÃO (o END_TRANSMISSION espera um dos dois); se o OK não chegar no prazo, não dá para afirmar que deu certo
-            -> EM QUALQUER FALHA: AVISAR O CHAMADOR E DECIDIR O QUE FAZER COM O ARQUIVO PARCIAL
-            -> LIMPA O BUFFER DE PAYLOAD
-          -> CATCH ERRO
-            -> **AQUI VIRIA A LÓGICA DE VERIFICAÇÃO DE ERRO** 
-              -> SE RECEBER UM "ERROR" (2)
-                -> ERROR QUER DIZER QUE MENSAGEM CHEGOU E O DESTINO NÃO CONSEGUIU EXECUTAR (não é o mesmo que "pacote destruído"; isso o timeout/NACK pega)
-                -> JOGAMOS TUDO FORA E INICIAMOS NOVAMENTE, MAS O DESTINO TAMBÉM PRECISA ABANDONAR O ESTADO PARCIAL DA OPERAÇÃO
-                -> CHAMAR RECURSIVAMENTE ESSE BLOCO TRY CATCH 
-      
+  - Criar lock de arquivo quando for fazer operações
 
-CONTROLE DE FLUXO PARA-E-ESPERA
-  -> LÓGICA DE ENVIO DE PACOTES
-    -> VER QUAIS AS INFORMAÇÕES A SEREM ENVIADAS
-    -> ESCOLHER OS CAMPOS DO PACOTE
-    -> FILA DOS PACOTES NÃO CONFIRMADOS, NA ORDEM DE ENVIO
-    -> NO PARA-E-ESPERA SÓ A CABEÇA PODE ESTAR EM TRÂNSITO ESPERANDO ACK
-    -> ENVIA A CABEÇA SEM TIRAR DA FILA; GUARDA O PACOTE E A SEQUÊNCIA ATÉ O ACK
-    -> ACK DO PACOTE ESPERADO: TIRA A CABEÇA, AVANÇA A SEQUÊNCIA E LIBERA O PRÓXIMO
-    -> NACK OU TIMEOUT: REENVIA A MESMA CABEÇA (MESMA SEQUÊNCIA E MESMO CONTEÚDO); NÃO VOLTA PARA PACOTES JÁ CONFIRMADOS
-    -> VALE IGUAL PARA OS PACOTES DE COMANDO (GET/PUT/CD/LS), START_TRANSMISSION, DATA E END_TRANSMISSION; O QUE MUDA É O QUE FAZ DEPOIS DO ACK
-    -> PENDENTE: COMO AMARRAR ACK/NACK À SEQUÊNCIA, QUAL A SEQUÊNCIA INICIAL E COMO ELA VOLTA DEPOIS DE 15
-    -> SE O BATCH DE CRC EXIGIR N > 1 PACOTES ANTES DE CONFIRMAR, PARA-E-ESPERA NÃO FECHA (emissor e receptor esperam um ao outro)
   
-  -> LÓGICA DE TIMEOUT DOS PACOTES
-    -> ENTRA NA FUNÇÃO QUE PEGA UM PACOTE, ENVIA E ESPERA RESPOSTA (é a função marcada com ')
-    -> PRAZO POR TENTATIVA, CONTADO QUANDO O PACOTE SAI (relógio monotônico)
-    -> ESTOUROU O PRAZO: REENVIA SE AINDA TEM TENTATIVA; SE ACABARAM, DEVOLVE ERRO PARA O CHAMADOR (NUNCA SUCESSO)
-    -> A ESPERA SÓ TERMINA COM RESPOSTA DO PACOTE ESPERADO; PACOTE DE OUTRO DESTINO OU RESPOSTA VELHA NÃO CONFIRMA E NÃO RENOVA O PRAZO
-    -> OK (3)/ERROR (2) PODEM CHEGAR ENQUANTO SE ESPERA ACK: GUARDAR O RESULTADO EM VEZ DE PERDER
-    -> PENDENTE: VALORES DE PRAZO E NÚMERO DE TENTATIVAS
-BUFFER DE LEITURA DE BYTES DO PAYLOAD (campo dados) PARA
-
-LÓGICA COMANDOS DE DISCO
-  -> DEFINIR FORMA DE EXECUÇÃO COMANDO
-    -> TERMINAL, OS, SUBPROCESS
-  -> DEFINIR REGRAS DE EXECUÇÃO PARA CADA COMANDO
-    -> QUAIS SERÃO AS FORMAS DE SE OPERAR OS COMANDOS
-    -> ARGUMENTOS DO COMANDO, SAÍDAS, TRATAMENTOS DE ERRO

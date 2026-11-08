@@ -1,28 +1,19 @@
-#include <chrono>
-#include <cstdint>
-#include <ratio>
-#include <thread>
 #include "timeout_service.hpp"
 
 namespace kcftp {
 
-TimeoutService::TimeoutService(){
-            resetTimeout();
-        }
+TimeoutService::TimeoutService(std::chrono::milliseconds timeout)
+    : deadline(std::chrono::steady_clock::now() + timeout) {}
 
-bool TimeoutService::checkTimeout(){
-        if(CHECK_DELAY * times_tried > TIMEOUT_TIME){
-            resetTimeout();
-            return true; // retorna falso se der timeout
-        }
-        const std::chrono::duration<uint16_t, std::ratio<1>> time_to_sleep(CHECK_DELAY);
-        std::this_thread::sleep_for(time_to_sleep);
-        return false;
-    }
+bool TimeoutService::expired() const {
+    return std::chrono::steady_clock::now() >= deadline;
+}
 
-void TimeoutService::resetTimeout(){
-        times_tried = 0;
-    }
-};
+std::uint32_t TimeoutService::remainingMilliseconds() const {
+    const auto now = std::chrono::steady_clock::now();
+    if (now >= deadline) return 0;
+    const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now);
+    return static_cast<std::uint32_t>(remaining.count() + (remaining.count() == 0));
+}
 
 }
