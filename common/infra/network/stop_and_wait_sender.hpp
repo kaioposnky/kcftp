@@ -12,7 +12,7 @@ namespace kcftp {
 // Resultado do envio do pacote
 enum class NetworkSendStatus {
     Acknowledged, // Recebeu o ACK
-    Started,      // Recebeu START_TRANSMISSION para o pedido LS
+    Started,      // Recebeu o primeiro DATA do LS
     Completed,    // Recebeu OK, comando não tem ACK
     Timeout,      // Não teve resposta, Timeout
     SocketError,  // Deu erro ao enviar ou receber pelo socket
@@ -26,7 +26,7 @@ struct NetworkSendResponse {
     NetworkSendStatus status; // Como terminou o envio.
     std::size_t size;         // Tamanho da resposta recebida; fica 0 se não veio resposta.
     std::string message;      // Mensagem explicando o resultado.
-    std::optional<Packet> packet = std::nullopt; // Pacote START recebido, quando houver
+    std::optional<Packet> packet = std::nullopt; // Primeiro DATA do LS, quando houver
 };
 
 class StopAndWaitSender {

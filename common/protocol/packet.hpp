@@ -13,21 +13,18 @@
 namespace kcftp {
 
 enum class PacketType : uint8_t {
-    ACK,  // Confirmação: receptor confirma recebimento do pacote esperado
-    NACK, // Confirmação negativa: pede retransmissão do pacote esperado
-    ERROR, // Erro do protocolo: pacote inválido, CRC errado, estado inesperado
-    OK,   // Resposta genérica de sucesso a um comando
-
-    START_TRANSMISSION, // Abre a sessão
-    END_TRANSMISSION,   // Fecha a sessão
-
-    LS,  // Lista arquivos do diretório remoto atual
-    CD,  // Muda o diretório remoto atual
-    GET, // Baixa arquivo: remetente envia, receptor recebe
-    PUT, // Envia arquivo: remetente transmite, receptor grava
-
-    DATA, // Payload da transmissão: pedaço do arquivo em transito
-    SYNC  // Solicitação de sincronização da sessão
+    ACK = 0,
+    ERROR = 1,
+    NACK = 2,
+    CD = 3,
+    LS = 4,
+    GET = 5,
+    PUT = 6,
+    OK = 8,
+    END_TRANSMISSION = 9,
+    SYNC = 10, // Tipo usado pelo projeto para descoberta de sessão
+    START_TRANSMISSION = 14,
+    DATA = 15
 };
 
 // Primeiro byte de Data em pacotes SYNC
@@ -87,7 +84,6 @@ class Packet {
         static constexpr std::size_t CRC_SIZE = 4; // Qnt bytes do CRC
         static constexpr std::size_t MAX_PACKET_SIZE = HEADER_SIZE + DATA_MAX + CRC_SIZE; // Tamanho máximo do pacote
         static constexpr std::size_t MIN_PACKET_SIZE = HEADER_SIZE + DATA_MIN + CRC_SIZE; // Tamanho mínimo do pacote
-        static constexpr uint8_t PACKET_TYPES_COUNT = 12; // Número de tipos de pacote suportados
         static constexpr uint16_t ETHER_TYPE = 0x7777; // EtherType do protocolo
 
         // Getters: campos definidos só na construção, sem setter
@@ -200,8 +196,14 @@ class Packet {
 
         // Validar tipo do pacote
         bool validType() const {
-            // Valida se o tipo do pacote é um valor válido (0-PACKET_TYPES_COUNT)
-            return static_cast<uint8_t>(type) < PACKET_TYPES_COUNT;
+            switch (type) {
+                case PacketType::ACK: case PacketType::ERROR: case PacketType::NACK:
+                case PacketType::CD: case PacketType::LS: case PacketType::GET:
+                case PacketType::PUT: case PacketType::OK: case PacketType::END_TRANSMISSION:
+                case PacketType::SYNC: case PacketType::START_TRANSMISSION: case PacketType::DATA:
+                    return true;
+                default: return false;
+            }
         }
 
         // Validar CRC do pacote

@@ -37,7 +37,7 @@ int main(int argc, char* argv[]) {
         kcftp::StopAndWaitSender sender(network, 3);
         kcftp::FileManagerService file_manager(&state);
         file_manager.initialize(); // Inicializa a pasta do kcftp
-        kcftp::CommandService commands(file_manager, factory, sender);
+        kcftp::CommandService commands(file_manager, factory, sender, network);
         kcftp::PacketDispatcher dispatcher(network, sync, commands, state);
         std::cout << "Servidor aguardando sincronização em " << interface_name << std::endl;
         dispatcher.listenPacketsLoop();

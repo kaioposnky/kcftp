@@ -5,8 +5,8 @@
 
 namespace kcftp {
 
-CommandService::CommandService(FileManagerService& files, PacketFactory& factory, StopAndWaitSender& sender)
-    : files(files), factory(factory), sender(sender) {}
+CommandService::CommandService(FileManagerService& files, PacketFactory& factory, StopAndWaitSender& sender, NetworkService& network)
+    : files(files), factory(factory), sender(sender), network(network) {}
 
 std::optional<Packet> CommandService::processPacket(const Packet& packet) {
     switch (packet.getType()) {
@@ -46,17 +46,10 @@ std::optional<Packet> CommandService::handleLS(const Packet& packet) {
 }
 
 bool CommandService::sendData(const std::string& content, Sequence sequence) {
-    // Cada pacote precisa ser confirmado antes de enviar o próximo
-    const auto start = factory.criarSTART_TRANSMISSION(sequence);
-    if (sender.sendAndWaitResponse(start).status != NetworkSendStatus::Acknowledged){
-        return false;
-    }
-
     // Guarda onde paramos no conteúdo, pra saber de onde começar o próximo pedaço
     std::size_t offset = 0;
     do {
         // Cada DATA leva até 117 bytes, o último pode ser menor
-        sequence = nextSequence(sequence);
         // menor valor possível para no último pacote não precisar usar todos os 117 bytes no envio
         const auto count = std::min<std::size_t>(Packet::DATA_MAX, content.size() - offset);
         Data data{};
@@ -70,12 +63,12 @@ bool CommandService::sendData(const std::string& content, Sequence sequence) {
             return false;
         // Anda o tanto que enviou pra pegar o próximo pedaço
         offset += count;
+        sequence = nextSequence(sequence);
     } while (offset < content.size()); // conteúdo vazio ainda manda um DATA de tamanho 0
 
-    // Acabou o conteúdo, manda END e espera o ACK
-    sequence = nextSequence(sequence);
+    // Acabou o conteúdo, manda END sem esperar ACK
     const auto end = factory.criarEND_TRANSMISSION(sequence);
-    return sender.sendAndWaitResponse(end).status == NetworkSendStatus::Acknowledged;
+    return network.sendPacket(end) == PacketIoStatus::Ok;
 }
 
 Packet CommandService::errorResponse(const Packet& request, const std::string& message) {

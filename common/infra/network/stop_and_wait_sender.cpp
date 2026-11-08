@@ -44,9 +44,9 @@ NetworkSendResponse StopAndWaitSender::sendAndWaitResponse(const Packet& packet)
             if (!response_packet.matchesExpected(sent_addresses.receiver_address,
                                                  sent_addresses.sender_address,
                                                  packet.getSequence())) continue;
-            // LS começa com START, não com ACK ou OK
-            if (packet.getType() == PacketType::LS && response_packet.getType() == PacketType::START_TRANSMISSION) {
-                return { NetworkSendStatus::Started, recv.size, "START received", response_packet };
+            // LS começa com DATA, sem START separado
+            if (packet.getType() == PacketType::LS && response_packet.getType() == PacketType::DATA) {
+                return { NetworkSendStatus::Started, recv.size, "DATA received", response_packet };
             }
             if (response_packet.getType() == PacketType::NACK) break;
             if (response_packet.getType() == PacketType::ERROR){

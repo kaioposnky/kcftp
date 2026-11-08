@@ -61,7 +61,7 @@ PacketReceiveResult CommandDispatcher::waitServerPacket(const Packet& request) {
 ListDirectoryResult CommandDispatcher::listDirectory() {
     const Packet request = factory.criarLS(getSequence());
 
-    // O sender retransmite o pedido e espera START ou ERROR
+    // O sender retransmite o pedido e espera DATA ou ERROR
     const auto result = sender.sendAndWaitResponse(request);
     // Aqui retorno erro de protocolo porque não deveria retornar nem OK nem ACK
     if (result.status == NetworkSendStatus::Completed || result.status == NetworkSendStatus::Acknowledged) {
@@ -73,19 +73,16 @@ ListDirectoryResult CommandDispatcher::listDirectory() {
     return receiveData2(request, *result.packet);
 }
 
-ListDirectoryResult CommandDispatcher::receiveData2(const Packet& request, const Packet& start) {
-
-    const Packet& ack = factory.criarACK(start.getSequence());
-    const auto result = network.sendPacket(ack);
-    // Se não conseguiu enviar o ACK do START_TRANSMISSION
-    if (result != PacketIoStatus::Ok){
-        return {NetworkSendStatus::SocketError, "", "Falha ao confirmar START_TRANSMISSION!"};
-    }
-
-    Sequence last_sequence = start.getSequence();
-    PacketType last_packet_type = PacketType::START_TRANSMISSION;
+ListDirectoryResult CommandDispatcher::receiveData2(const Packet& request, const Packet& first) {
+    // O primeiro DATA responde ao LS e usa a sequência do pedido
     std::string content;
-    content.reserve(256); // Reserva 256B para a resposta
+    content.reserve(256);
+    content.append(reinterpret_cast<const char*>(first.getData().data()), first.getSize());
+    if (network.sendPacket(factory.criarACK(first.getSequence())) != PacketIoStatus::Ok) {
+        return {NetworkSendStatus::SocketError, "", "Falha ao confirmar DATA!"};
+    }
+    Sequence last_sequence = first.getSequence();
+    PacketType last_packet_type = PacketType::DATA;
 
     // Loop para receber os dados
     while(true) {
@@ -134,15 +131,13 @@ ListDirectoryResult CommandDispatcher::receiveData2(const Packet& request, const
             continue; // Tipo inesperado, aguarda outro pacote
         }
 
-        // Confirma o pacote recebido antes de esperar o próximo
-        if (network.sendPacket(factory.criarACK(packet.getSequence())) != PacketIoStatus::Ok) {
-            return {NetworkSendStatus::SocketError, "", "Falha ao enviar ACK!"};
-        }
-
-        // Quando chegar END, prepara a sequência do próximo comando e devolve a listagem
+        // END encerra o LS sem ACK; somente DATA precisa de confirmação
         if (packet.getType() == PacketType::END_TRANSMISSION) {
             sequence.after(packet.getSequence());
             return {NetworkSendStatus::Completed, std::move(content), ""};
+        }
+        if (network.sendPacket(factory.criarACK(packet.getSequence())) != PacketIoStatus::Ok) {
+            return {NetworkSendStatus::SocketError, "", "Falha ao enviar ACK!"};
         }
         last_sequence = packet.getSequence();
         last_packet_type = packet.getType();

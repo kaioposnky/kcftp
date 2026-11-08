@@ -93,21 +93,18 @@ sequenceDiagram
     alt Erro ao montar listagem
         S-->>C: ERROR (seq s)
     else Listagem disponível
-        S-->>C: START_TRANSMISSION (seq s)
-        C->>S: ACK (seq s)
-        loop Para cada pedaço
-            S-->>C: DATA (próxima seq)
+        loop Para cada pedaço, começando na seq s
+            S-->>C: DATA (seq atual)
             C->>S: ACK (mesma seq do DATA)
         end
-        S-->>C: END_TRANSMISSION (próxima seq)
-        C->>S: ACK (mesma seq do END)
+        S-->>C: END_TRANSMISSION (próxima seq, sem ACK)
     end
 ```
 
 - A listagem é ordenada, com um nome por linha. Diretório vazio envia um `DATA` com tamanho 0.
 - O cliente em desenvolvimento junta os bytes válidos de `DATA`, com teto de 1 MiB. Um pacote válido repetido recebe novo ACK sem duplicar conteúdo.
-- O sender retransmite o pedido `LS` e aceita `START` como primeira resposta. Pacotes inválidos são descartados; o cliente aguarda retransmissão quando não há origem confiável.
-- **Pendente:** recuperar perda do ACK do `END` e definir recuperação de interrupção e repetição do pedido durante a transmissão.
+- O sender retransmite o pedido `LS` e aceita `DATA` como primeira resposta. Pacotes inválidos são descartados; o cliente aguarda retransmissão quando não há origem confiável.
+- Se `END` se perder, o cliente encerra por timeout; o servidor não retransmite nem aguarda ACK do `END`.
 
 ## GET remoto — não concluído
 
