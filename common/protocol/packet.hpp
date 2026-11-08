@@ -206,54 +206,20 @@ class Packet {
             }
         }
 
-        // Validar CRC do pacote
+        // Compara todas as 32 posições de paridade
         bool validateCRC() const {
-            auto calculated_crc = calculateCRC();
-            uint8_t b1_calc_amount = 0;
-
-            // conta a quantidade de bits 1 no crc calculado
-            while (calculated_crc > 0) {
-                calculated_crc &= (calculated_crc-1);
-                b1_calc_amount++;
-            }
-
-            uint8_t b1_this_amount = 0;
-            // conta a quantidade de bits 1 no crc do pacote
-            // usa uma copia: alterar "crc" aqui zeraria o membro e o valor
-            // que sai no fio seria sempre 0
-            CRC crc_copy = crc;
-            while (crc_copy > 0) {
-                crc_copy &= (crc_copy-1);
-                b1_this_amount++;
-            }
-
-            if (b1_calc_amount % 2 != b1_this_amount % 2){
-                return false;
-            }
-            return true;
+            return calculateCRC() == crc;
         }
 
         CRC calculateCRC() const {
-            // Caso base em que CRC não guarda dados
-            if(size == 0){
-                return CRC{};
+            CRC parity = 0;
+            // Cada byte ocupa uma das quatro posições da palavra de 32 bits
+            for (std::size_t i = 0; i < size; ++i) {
+                const auto value = std::to_integer<CRC>(data[i]);
+                const auto shift = 24 - 8 * (i % 4);
+                parity ^= value << shift;
             }
-
-            size_t calculated_crc = 0;
-            const size_t offset = sizeof(uint32_t);
-            const size_t iterations = size / offset;
-            for (size_t i = 0; i < iterations; i ++) {
-                uint32_t data_val = 0;
-                // copia 4 bytes de data para data_val
-                memcpy(&data_val, &data[i*offset], offset);
-                // Operação ^= é um XOR
-                // Faço XOR do valor atual do CRC,
-                // que atualiza o resultado da paridade
-                // a cada iteração do loop
-                calculated_crc ^= data_val;
-            };
-
-            return calculated_crc;
+            return parity;
         }
 
 };

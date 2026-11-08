@@ -51,7 +51,7 @@ client/       # código do cliente
 - [ ] Implementar a interface visual do cliente e o envio/ACK dos comandos.
 - [ ] Adicionar alvo do servidor no CMake (hoje `server/` não entra no build).
 - [ ] Definir o comportamento de inicialização quando o socket raw não abre.
-- [ ] Corrigir a paridade vertical de 32 bits: incluir todos os bytes de dados e comparar os 32 bits calculados com os recebidos; confirmar no protocolo definido em sala quais campos devem ser protegidos.
+- [ ] Confirmar no protocolo definido em sala quais campos entram na paridade vertical. A implementação atual calcula e compara 32 bits sobre todos os bytes válidos de `Data`.
 
 `PacketFactory` recebe uma referência ao `AppState` e usa os MACs local e remoto
 armazenados nele para montar pacotes. Configure os dois endereços antes do envio;

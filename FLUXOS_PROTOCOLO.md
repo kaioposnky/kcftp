@@ -16,7 +16,7 @@ flowchart LR
 
 - `Size` conta bytes válidos; dados menores que 45 bytes recebem padding. UTF-8 pode usar mais de um byte por caractere.
 - Sequência: **0 a 15**, voltando a 0. `ACK` usa a sequência do pacote confirmado.
-- O enunciado exige paridade vertical de 32 bits. **Pendente:** corrigir a implementação para incluir todos os bytes de dados e comparar os 32 bits; confirmar quais campos são protegidos no protocolo de sala.
+- O enunciado exige paridade vertical de 32 bits. O código calcula e compara 32 bits sobre os bytes válidos de `Data`; falta confirmar no material de sala se outros campos também são protegidos.
 - O enunciado exige mensagens de 64 a 128 bytes; a relação dos limites com o quadro serializado ainda precisa ser conferida.
 
 ## Sincronização — implementada
