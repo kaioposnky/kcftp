@@ -1,9 +1,63 @@
 #include "client/services/sync_service.hpp"
+#include "common/infra/timeout/timeout_service.hpp"
+
+#include <chrono>
 
 namespace kcftp {
 
+// Resultado da sincronização para ser informada no terminal
+const char* describeSyncOperationResult(SyncOperationResult result) {
+    switch (result) {
+        case SyncOperationResult::Completed: return "Operação concluída.";
+        case SyncOperationResult::Timeout: return "Tempo de espera esgotado.";
+        case SyncOperationResult::SendError: return "Falha ao enviar sincronização.";
+        case SyncOperationResult::ReceiveError: return "Falha ao receber resposta de sincronização.";
+        case SyncOperationResult::InvalidState: return "Não foi possível iniciar a operação de sincronização.";
+    }
+    return "Resultado de sincronização desconhecido.";
+}
+
 ClientSyncService::ClientSyncService(AppState& state, PacketFactory& factory)
     : state(state), factory(factory) {}
+
+SyncOperationResult ClientSyncService::sendAndWait(
+    NetworkService& network, const Packet& request, SyncResult expected, unsigned max_attempts) {
+    // Reenvia o mesmo pedido se não receber a resposta esperada dentro do prazo
+    for (size_t i = 1; i <= max_attempts; ++i) {
+        if (network.sendPacket(request) != PacketIoStatus::Ok) return SyncOperationResult::SendError;
+
+        // Aumenta o tempo de espera a cada tentativa
+        TimeoutService timeout{std::chrono::milliseconds(network.getTimeoutMs() * i)};
+        while (!timeout.expired()) {
+            const auto remaining = timeout.remainingMilliseconds();
+            // Se o prazo já acabou, não inicia outra leitura
+            if (remaining == 0) break;
+            const auto received = network.receivePacket(remaining);
+            if (received.status == PacketIoStatus::Timeout) break;
+            if (received.status == PacketIoStatus::SocketError || received.status == PacketIoStatus::SocketClosed)
+                return SyncOperationResult::ReceiveError;
+            // Ignora pacotes inválidos e respostas inesperadas, incluindo BUSY
+            if (received.status != PacketIoStatus::Ok || !received.packet) continue;
+            if (processResponse(*received.packet) == expected) return SyncOperationResult::Completed;
+        }
+    }
+    return SyncOperationResult::Timeout;
+}
+
+SyncOperationResult ClientSyncService::synchronize(NetworkService& network, Sequence sequence, unsigned max_attempts) {
+    // Cria o sync, se não der para criar o sync retorna inválido
+    const auto request = start(sequence);
+    if (!request) return SyncOperationResult::InvalidState;
+    return sendAndWait(network, *request, SyncResult::Accepted, max_attempts);
+}
+
+SyncOperationResult ClientSyncService::finish(NetworkService& network, Sequence sequence, unsigned max_attempts) {
+    // Prepara um único pedido ser repetido se a confirmação der timeout
+    const auto request = close(sequence);
+    if (!request) return SyncOperationResult::InvalidState;
+    // Só a confirmação do servidor da sessão encerra o estado local
+    return sendAndWait(network, *request, SyncResult::Closed, max_attempts);
+}
 
 std::optional<Packet> ClientSyncService::start(Sequence sequence) {
     // Não inicia outra sessão enquanto estiver conectado ou encerrando

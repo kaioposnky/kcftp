@@ -57,6 +57,13 @@ std::vector<NetworkStatus> NetworkStatus::allCards() {
     return vectorCards;
 }
 
+std::optional<NetworkStatus> NetworkStatus::findCard(const std::string& name) {
+    for (const auto& card : allCards()) {
+        if (card.getNetworkCardName() == name) return card;
+    }
+    return std::nullopt;
+}
+
 // func dedicada a imprimir os dados de uma única placa
 void NetworkStatus::printCard(const kcftp::NetworkStatus& card) {
     // imprime o nome da interface

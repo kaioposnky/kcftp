@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -48,6 +49,9 @@ class NetworkStatus {
 
     // retorna um vetor de objetos com as TODAS as placas de rede
     static std::vector<NetworkStatus> allCards();
+
+    // Busca uma placa pelo nome e retorna vazio se não existir
+    static std::optional<NetworkStatus> findCard(const std::string& name);
 
     // func dedicada a imprimir os dados de uma UNICA placa
     static void printCard(const NetworkStatus& card);

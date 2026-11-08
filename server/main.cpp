@@ -21,20 +21,14 @@ int main(int argc, char* argv[]) {
 
     try {
         std::string interface_name = argv[1];
-        std::optional<kcftp::Address> local_mac;
-        for (const auto& card : kcftp::NetworkStatus::allCards()) {
-            if (card.getNetworkCardName() == interface_name) {
-                local_mac = card.getMacAddress();
-                break;
-            }
-        }
-        if (!local_mac) {
+        const auto card = kcftp::NetworkStatus::findCard(interface_name);
+        if (!card) {
             std::cerr << "Interface não encontrada: " << interface_name << '\n';
             return 1;
         }
 
         kcftp::AppState state;
-        state.set_local_mac_address(*local_mac);
+        state.set_local_mac_address(card->getMacAddress());
         kcftp::RawSocket socket(interface_name);
         kcftp::PacketCodec codec;
         kcftp::PacketFactory factory(state);

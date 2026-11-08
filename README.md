@@ -56,6 +56,14 @@ client/       # código do cliente
 armazenados nele para montar pacotes. Configure os dois endereços antes do envio;
 o estado deve existir enquanto a fábrica for utilizada.
 
+## Inicialização do cliente
+
+O cliente recebe o nome da interface como argumento e busca um servidor por `SYNC` em broadcast antes de iniciar o terminal. Ele faz até três envios, com prazo por tentativa igual ao timeout da rede multiplicado pelo número da tentativa; respostas `BUSY` não encerram a espera. Se nenhum servidor aceitar, ou houver erro de rede, o programa encerra.
+
+Ao sair normalmente do terminal, o cliente envia `CLOSE` e aguarda `CLOSED`, com até três tentativas. Sem confirmação, informa a falha; uma queda abrupta ainda pode deixar o servidor ocupado. O terminal ainda não envia comandos remotos. A descoberta e o encerramento foram verificados com interfaces virtuais; o teste com placas físicas permanece pendente.
+
+Se mais de um servidor aceitar o broadcast, o cliente escolhe o primeiro, mas os demais ainda podem ficar reservados. A liberação dessas reservas depende de uma decisão de protocolo.
+
 ## Fluxo de recebimento — rascunho
 
 ```mermaid

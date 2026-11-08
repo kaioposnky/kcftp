@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common/models/states/app_state.hpp"
+#include "common/infra/network/network_service.hpp"
 #include "common/protocol/packet_factory.hpp"
 
 #include <optional>
@@ -8,6 +9,9 @@
 namespace kcftp {
 
 enum class SyncResult { Ignored, Accepted, Busy, Closed };
+enum class SyncOperationResult { Completed, Timeout, SendError, ReceiveError, InvalidState };
+
+const char* describeSyncOperationResult(SyncOperationResult result);
 
 class ClientSyncService {
 private:
@@ -16,8 +20,14 @@ private:
     std::optional<Sequence> pending_request;
     std::optional<Sequence> pending_close;
 
+    SyncOperationResult sendAndWait(NetworkService& network, const Packet& request,
+                                    SyncResult expected, unsigned max_attempts);
+
 public:
     explicit ClientSyncService(AppState& state, PacketFactory& factory);
+
+    SyncOperationResult synchronize(NetworkService& network, Sequence sequence, unsigned max_attempts);
+    SyncOperationResult finish(NetworkService& network, Sequence sequence, unsigned max_attempts);
 
     // Cria o pedido em broadcast e guarda a sequência para conferir a resposta
     // Não inicia outra descoberta enquanto houver uma sessão ativa ou encerramento pendente
