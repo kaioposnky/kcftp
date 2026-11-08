@@ -1,6 +1,4 @@
 #include "common/infra/timeout/timeout_service.hpp"
-#include "common/infra/codec/packet_codec.hpp"
-#include "common/infra/socket/raw_socket.hpp"
 #include "common/protocol/packet.hpp"
 #include <cstddef>
 #include <cstdint>
@@ -9,7 +7,7 @@
 
 namespace kcftp {
 
-NetworkSendResponse StopAndWaitSender::sendAndWaitAck(const Packet& packet){
+NetworkSendResponse StopAndWaitSender::sendAndWaitResponse(const Packet& packet){
 
     // Checagem se o socket está aberto
     if (!network.isOpen()){
@@ -49,7 +47,10 @@ NetworkSendResponse StopAndWaitSender::sendAndWaitAck(const Packet& packet){
             if (response_packet.getSequence() != packet.getSequence()) continue;
             if (response_packet.getType() == PacketType::NACK) break;
             if (response_packet.getType() == PacketType::ERROR){
-                return { NetworkSendStatus::RemoteError, recv.size, "Remote reported ERROR" };
+                // Usa apenas os bytes válidos de Data, sem incluir o padding
+                const auto& data = response_packet.getData();
+                return { NetworkSendStatus::RemoteError, recv.size,
+                         std::string(reinterpret_cast<const char*>(data.data()), response_packet.getSize()) };
             }
             // comando não tem ACK, o OK com a mesma sequência já serve de confirmação
             if (response_packet.getType() == PacketType::OK){

@@ -29,7 +29,7 @@ struct NetworkSendResponse {
 class StopAndWaitSender {
     public:
         // Envia o pacote e espera o ACK. Em NACK ou timeout, tenta de novo.
-        NetworkSendResponse sendAndWaitAck(const Packet& packet);
+        NetworkSendResponse sendAndWaitResponse(const Packet& packet);
 
         // max_attempts conta também o primeiro envio.
         StopAndWaitSender(NetworkService& network, std::uint8_t max_attempts_);

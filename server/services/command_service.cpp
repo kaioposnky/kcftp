@@ -48,7 +48,7 @@ std::optional<Packet> CommandService::handleLS(const Packet& packet) {
 bool CommandService::sendData(const std::string& content, Sequence sequence) {
     // Cada pacote precisa ser confirmado antes de enviar o próximo
     const auto start = factory.criarSTART_TRANSMISSION(sequence);
-    if (sender.sendAndWaitAck(start).status != NetworkSendStatus::Acknowledged){
+    if (sender.sendAndWaitResponse(start).status != NetworkSendStatus::Acknowledged){
         return false;
     }
 
@@ -66,7 +66,7 @@ bool CommandService::sendData(const std::string& content, Sequence sequence) {
 
         // Se não receber o ACK, para aqui e não manda o resto
         const auto data_packet = factory.criarDATA(sequence, static_cast<Size>(count), data);
-        if (sender.sendAndWaitAck(data_packet).status != NetworkSendStatus::Acknowledged)
+        if (sender.sendAndWaitResponse(data_packet).status != NetworkSendStatus::Acknowledged)
             return false;
         // Anda o tanto que enviou pra pegar o próximo pedaço
         offset += count;
@@ -75,7 +75,7 @@ bool CommandService::sendData(const std::string& content, Sequence sequence) {
     // Acabou o conteúdo, manda END e espera o ACK
     sequence = nextSequence(sequence);
     const auto end = factory.criarEND_TRANSMISSION(sequence);
-    return sender.sendAndWaitAck(end).status == NetworkSendStatus::Acknowledged;
+    return sender.sendAndWaitResponse(end).status == NetworkSendStatus::Acknowledged;
 }
 
 Packet CommandService::errorResponse(const Packet& request, const std::string& message) {
