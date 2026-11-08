@@ -25,6 +25,7 @@ class FileManagerService {
         * @return Referência para o caminho atual, sem copiar a string
         */
         const std::string& get_current_path() const;
+        const std::string& get_root_path() const;
 
         /**
         * @brief Troca o diretório atual

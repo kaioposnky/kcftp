@@ -1,7 +1,7 @@
-#include "server/infra/file/file_manager_service.hpp"
-#include "server/infra/file/file_repository.hpp"
+#include "common/infra/file/file_manager_service.hpp"
+#include "common/infra/file/file_repository.hpp"
 
-#include "server/exceptions/file_not_found.hpp"
+#include "common/exceptions/file_not_found.hpp"
 #include "common/models/states/app_state.hpp"
 
 #include <algorithm>
@@ -35,6 +35,10 @@ void FileManagerService::initialize() {
 
 const std::string& FileManagerService::get_current_path() const {
     return app_state->get_current_path();
+}
+
+const std::string& FileManagerService::get_root_path() const {
+    return app_state->get_root_path();
 }
 
 // CD
