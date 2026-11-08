@@ -130,6 +130,17 @@ class Packet {
             }
         }
 
+        // Nome do comando para exibição
+        const char* commandName() const {
+            switch (type) {
+                case PacketType::CD: return "CD";
+                case PacketType::LS: return "LS";
+                case PacketType::GET: return "GET";
+                case PacketType::PUT: return "PUT";
+                default: return "desconhecido";
+            }
+        }
+
         // ACK, NACK, OK, ERROR
         bool isControl() const {
             switch (type) {

@@ -1,10 +1,24 @@
 #include "server/services/packet_dispatcher.hpp"
 #include "server/services/command_service.hpp"
 #include <chrono>
+#include <iomanip>
+#include <iostream>
 #include <optional>
 #include <thread>
 
 namespace kcftp {
+
+// Mostra o MAC do cliente mudanças no estado da sessão
+static void printSessionChange(const Address& address, bool connected) {
+    std::cout << "[SYNC] Cliente ";
+    // Mostra em HEX o MAC do cliente (obirgado stackoverflow)
+    for (std::size_t i = 0; i < address.size(); ++i) {
+        if (i != 0) std::cout << ':';
+        std::cout << std::hex << std::setfill('0') << std::setw(2) << static_cast<unsigned>(address[i]);
+    }
+    std::cout << std::dec << std::setfill(' ')
+              << (connected ? " conectado" : " desconectado") << std::endl;
+}
 
 PacketDispatcher::PacketDispatcher(NetworkService& network, SyncService& sync,
                                    CommandService& commands, const AppState& state)
@@ -55,7 +69,12 @@ void PacketDispatcher::listenPacketsLoop() {
 
         // Pacote obtido, parece estar OK, agora podemos processar
         if (request.getType() == PacketType::SYNC) {
+            const bool session_was_active = state.is_session_active();
             const std::optional<Packet> sync_response = sync.processPacket(request);
+            // Mostra mudanças que ocorreram na sessão no terminal
+            if (session_was_active != state.is_session_active()) {
+                printSessionChange(request.getAddresses().sender_address, state.is_session_active());
+            }
             // se não tiver nenhum pacote de resposta, ignora
             if (!sync_response.has_value()) continue;
 
@@ -65,10 +84,21 @@ void PacketDispatcher::listenPacketsLoop() {
             // check para ver se pacote é dessa máquina
             if (!is_command_for_this_session(request)) continue;
 
+            // Mostra o comando recebido no terminal
+            const char* command = request.commandName();
+            std::cout << "[COMANDO] " << command << " recebido (sequência "
+                      << static_cast<unsigned>(request.getSequence()) << ")" << std::endl;
+
             // Processa o comando do pacote
             const std::optional<Packet> response = commands.processPacket(request);
 
-            if (response.has_value()) send_packet(*response);
+            if (response.has_value()) {
+                const bool sent = send_packet(*response);
+                const char* type = response->getType() == PacketType::OK ? "OK" :
+                                   response->getType() == PacketType::ERROR ? "ERROR" : "outro";
+                std::cout << "[COMANDO] " << command << (sent ? " resposta enviada: " : " falha ao enviar resposta: ")
+                          << type << std::endl;
+            }
 
         } else if (request.isControl()) {
 
