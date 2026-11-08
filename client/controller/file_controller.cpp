@@ -1,9 +1,24 @@
 #include "client/controller/file_controller.hpp"
+#include "client/services/command_dispatcher.hpp"
+#include "common/infra/file/file_manager_service.hpp"
 
 #include <cstdlib>
+#include <filesystem>
 #include <iostream>
 
 namespace kcftp {
+
+FileController::FileController(CommandDispatcher& dispatcher, FileManagerService& files)
+    : dispatcher(dispatcher), files(files) {}
+
+std::string FileController::getLocalPath() const {
+    const auto relative = std::filesystem::path(files.get_current_path()).lexically_relative(files.get_root_path());
+    return relative == "." ? "~/kcftp" : "~/kcftp/" + relative.string();
+}
+
+const std::string& FileController::getRemotePath() const {
+    return remote_path;
+}
 
 void FileController::execute_command(const std::string& command, const std::string& argument) {
     // comandos locais
@@ -45,11 +60,19 @@ void FileController::execute_command(const std::string& command, const std::stri
 }
 
 void FileController::handle_lls() {
-    std::cout << "[LOCAL] Execting local directory listing...\n";
+    try {
+        std::cout << files.get_current_dir_files();
+    } catch (const std::exception& error) {
+        std::cerr << "Falha ao listar diretório local: " << error.what() << '\n';
+    }
 }
 
 void FileController::handle_lcd(const std::string& path) {
-    std::cout << "[LOCAL] Changing local directory to: " << path << "\n";
+    try {
+        files.set_current_path(path);
+    } catch (const std::exception& error) {
+        std::cerr << "Falha ao alterar diretório local: " << error.what() << '\n';
+    }
 }
 
 void FileController::handle_clear() {
@@ -59,8 +82,25 @@ void FileController::handle_clear() {
 void FileController::handle_ls() {
     std::cout << "[NETWORK] Requesting remote directory listing...\n";
 }
+
 void FileController::handle_cd(const std::string& path) {
-    std::cout << "[NETWORK] Requesting remote director change to: " << path << "\n";
+    const auto result = dispatcher.changeDirectory(path);
+    if (result.status == NetworkSendStatus::Completed) {
+        // O caminho remoto é uma representação do trajeto, não resolve links do servidor
+        const std::filesystem::path argument(path);
+        if (argument.is_absolute() || remote_path == "indisponível") {
+            remote_path = "indisponível";
+        } else {
+            const auto relative = std::filesystem::path(remote_path == "~/kcftp" ? "" : remote_path.substr(8)) / argument;
+            const auto normalized = relative.lexically_normal();
+            remote_path = normalized.empty() || normalized == "." ? "~/kcftp" : "~/kcftp/" + normalized.string();
+        }
+        std::cout << "Diretório remoto alterado.\n";
+    } else if (result.status == NetworkSendStatus::RemoteError && result.message.empty()) {
+        std::cerr << "Servidor retornou erro sem mensagem.\n";
+    } else {
+        std::cerr << "Falha ao alterar diretório remoto: " << result.message << '\n';
+    }
 }
 
 void FileController::handle_get(const std::string& filename) {

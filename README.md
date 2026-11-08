@@ -60,9 +60,15 @@ o estado deve existir enquanto a fábrica for utilizada.
 
 O cliente recebe o nome da interface como argumento e busca um servidor por `SYNC` em broadcast antes de iniciar o terminal. Ele faz até três envios, com prazo por tentativa igual ao timeout da rede multiplicado pelo número da tentativa; respostas `BUSY` não encerram a espera. Se nenhum servidor aceitar, ou houver erro de rede, o programa encerra.
 
-Ao sair normalmente do terminal, o cliente envia `CLOSE` e aguarda `CLOSED`, com até três tentativas. Sem confirmação, informa a falha; uma queda abrupta ainda pode deixar o servidor ocupado. O terminal ainda não envia comandos remotos. A descoberta e o encerramento foram verificados com interfaces virtuais; o teste com placas físicas permanece pendente.
+Ao sair normalmente do terminal, o cliente envia `CLOSE` e aguarda `CLOSED`, com até três tentativas. Sem confirmação, informa a falha; uma queda abrupta ainda pode deixar o servidor ocupado. A descoberta, o `CD` e o encerramento foram verificados com interfaces virtuais; o teste com placas físicas permanece pendente.
 
 Se mais de um servidor aceitar o broadcast, o cliente escolhe o primeiro, mas os demais ainda podem ficar reservados. A liberação dessas reservas depende de uma decisão de protocolo.
+
+O `CommandDispatcher` do cliente coordena o `CD`: cria o pacote pela fábrica e usa o para-e-espera. O controller mostra o resultado, inclusive a mensagem de `ERROR` recebida do servidor. Os demais comandos remotos do terminal ainda não estão integrados.
+
+O cliente e o servidor usam `FileManagerService` em `common/`, cada um com seu próprio estado e raiz `~/kcftp`. No cliente, `lls` lista e `lcd` altera o diretório local. O prompt mostra `L:` para o caminho local e `R:` para o remoto; ambos começam em `~/kcftp`.
+
+O caminho remoto exibido é calculado a partir dos comandos `cd` aceitos, não do caminho canônico do servidor. Links simbólicos podem fazer essa indicação divergir; se um caminho absoluto for aceito, `R:` passa a `indisponível`. Caminhos locais e remotos não são sincronizados entre máquinas.
 
 ## Fluxo de recebimento — rascunho
 

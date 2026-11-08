@@ -14,7 +14,7 @@ void TerminalUserInterface::run() {
 
     // Loop principal do terminal
     while (true) {
-        std::cout << "kcftp> ";
+        std::cout << "L: " << controller.getLocalPath() << " R: " << controller.getRemotePath() << " > ";
         // le a linha de comando do usuário
         if (!std::getline(std::cin, line)) break;
 

@@ -1,7 +1,9 @@
 #include "client/controller/file_controller.hpp"
+#include "client/services/command_dispatcher.hpp"
 #include "client/services/sync_service.hpp"
 #include "client/view/terminal_user_interface.hpp"
 #include "common/infra/codec/packet_codec.hpp"
+#include "common/infra/file/file_manager_service.hpp"
 #include "common/infra/network/network_service.hpp"
 #include "common/infra/network/network_status.hpp"
 #include <exception>
@@ -40,12 +42,17 @@ int main(int argc, char* argv[]) {
         }
 
         std::cout << "Sincronização concluída.\n";
-        kcftp::FileController controller;
+        kcftp::StopAndWaitSender sender(network, 3);
+        kcftp::CommandDispatcher dispatcher(factory, sender, 1);
+        kcftp::AppState local_state;
+        kcftp::FileManagerService local_files(&local_state);
+        local_files.initialize();
+        kcftp::FileController controller(dispatcher, local_files);
         kcftp::TerminalUserInterface ui(controller);
         ui.run(); // Rodar TUI
 
         // Pede ao servidor para liberar a sessão ao sair do terminal
-        if (sync.finish(network, 1, 3) != kcftp::SyncOperationResult::Completed) {
+        if (sync.finish(network, dispatcher.nextSequenceValue(), 3) != kcftp::SyncOperationResult::Completed) {
             std::cerr << "Não foi possível confirmar o encerramento da sessão.\n";
             return 1;
         }

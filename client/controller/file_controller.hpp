@@ -4,14 +4,25 @@
 
 namespace kcftp {
 
+class CommandDispatcher;
+class FileManagerService;
+
 class FileController {
 public:
-    FileController() = default;
+    FileController(CommandDispatcher& dispatcher, FileManagerService& files);
+
+    std::string getLocalPath() const;
+    const std::string& getRemotePath() const;
 
     // recebe o comando e o argumento qqe vem d view e execta
     void execute_command(const std::string& command, const std::string& argument);
 
 private:
+    CommandDispatcher& dispatcher;
+    FileManagerService& files;
+    std::string remote_path = "~/kcftp";
+    void *setPath;
+
     void handle_lls();
     void handle_lcd(const std::string& path);
     void handle_ls();
