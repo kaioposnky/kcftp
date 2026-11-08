@@ -61,7 +61,12 @@ void FileController::execute_command(const std::string& command, const std::stri
 
 void FileController::handle_lls() {
     try {
-        std::cout << files.get_current_dir_files();
+        const auto listing = files.get_current_dir_files();
+        if (listing.empty()) {
+            std::cout << "Diretório local vazio.\n";
+        } else {
+            std::cout << listing;
+        }
     } catch (const std::exception& error) {
         std::cerr << "Falha ao listar diretório local: " << error.what() << '\n';
     }
@@ -80,7 +85,18 @@ void FileController::handle_clear() {
 }
 
 void FileController::handle_ls() {
-    std::cout << "[NETWORK] Requesting remote directory listing...\n";
+    const auto result = dispatcher.listDirectory();
+    if (result.status == NetworkSendStatus::Completed) {
+        if (result.content.empty()) {
+            std::cout << "Diretório remoto vazio.\n";
+        } else {
+            std::cout << result.content;
+        }
+    } else if (result.status == NetworkSendStatus::RemoteError && result.message.empty()) {
+        std::cerr << "Servidor retornou erro sem mensagem.\n";
+    } else {
+        std::cerr << "Falha ao listar diretório remoto: " << result.message << '\n';
+    }
 }
 
 void FileController::handle_cd(const std::string& path) {

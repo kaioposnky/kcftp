@@ -39,12 +39,15 @@ NetworkSendResponse StopAndWaitSender::sendAndWaitResponse(const Packet& packet)
             }
 
             const Packet& response_packet = *recv.packet;
-            // A resposta precisa vir de quem recebeu o pacote tem que ser para nós
+            // A resposta deve vir do destinatário e ter a sequência do pedido
             const auto& sent_addresses = packet.getAddresses();
-            const auto& response_addresses = response_packet.getAddresses();
-            if (response_addresses.sender_address != sent_addresses.receiver_address ||
-                response_addresses.receiver_address != sent_addresses.sender_address) continue;
-            if (response_packet.getSequence() != packet.getSequence()) continue;
+            if (!response_packet.matchesExpected(sent_addresses.receiver_address,
+                                                 sent_addresses.sender_address,
+                                                 packet.getSequence())) continue;
+            // LS começa com START, não com ACK ou OK
+            if (packet.getType() == PacketType::LS && response_packet.getType() == PacketType::START_TRANSMISSION) {
+                return { NetworkSendStatus::Started, recv.size, "START received", response_packet };
+            }
             if (response_packet.getType() == PacketType::NACK) break;
             if (response_packet.getType() == PacketType::ERROR){
                 // Usa apenas os bytes válidos de Data, sem incluir o padding

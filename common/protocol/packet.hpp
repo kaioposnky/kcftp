@@ -98,6 +98,11 @@ class Packet {
         const Data& getData() const { return data; }
         CRC getCRC() const { return crc; }
 
+        // Confere os endereços e a sequência esperados para o pacote recebido
+        bool matchesExpected(const Address& sender, const Address& receiver, Sequence expected) const {
+            return addresses.sender_address == sender && addresses.receiver_address == receiver && sequence == expected;
+        }
+
         // Construtor que inicializa todos os campos do pacote, deve vir dos dados do fio passados ao parser
         Packet(Addresses addresses_, Size size_,
                     Sequence sequence_, PacketType type_, Data data_, CRC crc_) :

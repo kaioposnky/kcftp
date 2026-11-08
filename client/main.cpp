@@ -43,7 +43,7 @@ int main(int argc, char* argv[]) {
 
         std::cout << "Sincronização concluída.\n";
         kcftp::StopAndWaitSender sender(network, 3);
-        kcftp::CommandDispatcher dispatcher(factory, sender, 1);
+        kcftp::CommandDispatcher dispatcher(factory, sender, network, 1);
         kcftp::AppState local_state;
         kcftp::FileManagerService local_files(&local_state);
         local_files.initialize();
@@ -52,7 +52,7 @@ int main(int argc, char* argv[]) {
         ui.run(); // Rodar TUI
 
         // Pede ao servidor para liberar a sessão ao sair do terminal
-        if (sync.finish(network, dispatcher.nextSequenceValue(), 3) != kcftp::SyncOperationResult::Completed) {
+        if (sync.finish(network, dispatcher.getSequence(), 3) != kcftp::SyncOperationResult::Completed) {
             std::cerr << "Não foi possível confirmar o encerramento da sessão.\n";
             return 1;
         }

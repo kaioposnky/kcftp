@@ -46,9 +46,9 @@ Packet PacketFactory::criarDATA(Sequence sequence, Size size, const Data& incomi
     return basePacket(sequence, PacketType::DATA, size, incoming_data);
 }
 
-Packet PacketFactory::criarLS(Sequence sequence, Size size, const Data& incoming_data) {
+Packet PacketFactory::criarLS(Sequence sequence) {
     // segundo o kaio eu posso fazer isso
-    return basePacket(sequence, PacketType::LS, size, incoming_data);
+    return basePacket(sequence, PacketType::LS);
 }
 
 Packet PacketFactory::criarGET(Sequence sequence, Size size, const Data& incoming_data) {

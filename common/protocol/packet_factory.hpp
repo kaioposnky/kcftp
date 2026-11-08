@@ -21,7 +21,7 @@ class PacketFactory {
     Packet criarDATA(Sequence sequence, Size size, const Data& incoming_data);
     Packet criarSTART_TRANSMISSION(Sequence sequence);
     Packet criarEND_TRANSMISSION(Sequence sequence);
-    Packet criarLS(Sequence sequence, Size size, const Data& incoming_data);
+    Packet criarLS(Sequence sequence);
     Packet criarGET(Sequence sequence, Size size, const Data& incoming_data);
     Packet criarPUT(Sequence sequence, Size size, const Data& incoming_data);
     Packet criarOK(Sequence sequence);

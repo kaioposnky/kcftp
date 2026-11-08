@@ -3,6 +3,7 @@
 #include "common/infra/network/network_service.hpp"
 #include "common/protocol/packet.hpp"
 #include <cstdint>
+#include <optional>
 #include <string>
 
 
@@ -11,6 +12,7 @@ namespace kcftp {
 // Resultado do envio do pacote
 enum class NetworkSendStatus {
     Acknowledged, // Recebeu o ACK
+    Started,      // Recebeu START_TRANSMISSION para o pedido LS
     Completed,    // Recebeu OK, comando não tem ACK
     Timeout,      // Não teve resposta, Timeout
     SocketError,  // Deu erro ao enviar ou receber pelo socket
@@ -24,6 +26,7 @@ struct NetworkSendResponse {
     NetworkSendStatus status; // Como terminou o envio.
     std::size_t size;         // Tamanho da resposta recebida; fica 0 se não veio resposta.
     std::string message;      // Mensagem explicando o resultado.
+    std::optional<Packet> packet = std::nullopt; // Pacote START recebido, quando houver
 };
 
 class StopAndWaitSender {

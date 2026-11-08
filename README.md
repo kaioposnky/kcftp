@@ -51,6 +51,7 @@ client/       # código do cliente
 - [ ] Implementar a interface visual do cliente e o envio/ACK dos comandos.
 - [ ] Adicionar alvo do servidor no CMake (hoje `server/` não entra no build).
 - [ ] Definir o comportamento de inicialização quando o socket raw não abre.
+- [ ] Corrigir a paridade vertical de 32 bits: incluir todos os bytes de dados e comparar os 32 bits calculados com os recebidos; confirmar no protocolo definido em sala quais campos devem ser protegidos.
 
 `PacketFactory` recebe uma referência ao `AppState` e usa os MACs local e remoto
 armazenados nele para montar pacotes. Configure os dois endereços antes do envio;
@@ -67,7 +68,17 @@ O dispatcher também mostra o tipo e a sequência de cada comando aceito da sess
 
 Se mais de um servidor aceitar o broadcast, o cliente escolhe o primeiro, mas os demais ainda podem ficar reservados. A liberação dessas reservas depende de uma decisão de protocolo.
 
-O `CommandDispatcher` do cliente coordena o `CD`: cria o pacote pela fábrica e usa o para-e-espera. O controller mostra o resultado, inclusive a mensagem de `ERROR` recebida do servidor. Os demais comandos remotos do terminal ainda não estão integrados.
+O `CommandDispatcher` do cliente coordena o `CD`: cria o pacote pela fábrica e usa o para-e-espera. O controller mostra o resultado, inclusive a mensagem de `ERROR` recebida do servidor. `GET` e `PUT` do terminal ainda não estão integrados.
+
+## LS no cliente
+
+O `listDirectory()` usa o para-e-espera para enviar e retransmitir o pedido `LS`, aguardando `ERROR` ou `START_TRANSMISSION`. Depois recebe `DATA` e `END_TRANSMISSION`; cada pacote aceito é confirmado com `ACK` da sua própria sequência. Os `Size` bytes válidos de cada `DATA` são juntados num buffer de até 1 MiB; `Completed` significa que a listagem inteira foi recebida e o ACK do `END` foi enviado.
+
+- Pacote repetido (ACK perdido): é confirmado de novo e seus bytes não são acrescentados outra vez.
+- Pacote inválido: descartado sem usar os dados. Como sua origem não é confiável, o cliente aguarda a retransmissão do servidor em vez de enviar `NACK`.
+- Servidor sem resposta ou transmissão interrompida: `Timeout`, sem devolver listagem parcial. A espera por pacote é de três vezes o timeout da rede, cobrindo as retransmissões do servidor.
+- Diretório vazio: o servidor envia um `DATA` de tamanho 0 e o terminal mostra "Diretório remoto vazio.".
+- Se o ACK do `END` se perder, o cliente já terá encerrado a recepção e não confirmará a retransmissão; essa recuperação ainda está pendente.
 
 O cliente e o servidor usam `FileManagerService` em `common/`, cada um com seu próprio estado e raiz `~/kcftp`. No cliente, `lls` lista e `lcd` altera o diretório local. O prompt mostra `L:` para o caminho local e `R:` para o remoto; ambos começam em `~/kcftp`.
 
