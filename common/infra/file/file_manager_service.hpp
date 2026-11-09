@@ -51,6 +51,12 @@ class FileManagerService {
         */
         std::string get_current_dir_files() const;
 
+        // Resolve arquivo existente dentro da raiz a partir do diretório atual.
+        std::string resolve_file_path(const std::string& path) const;
+
+        // Retorna o tamanho em bytes de um arquivo existente.
+        std::size_t get_file_size(const std::string& path) const;
+
         /**
         * @brief Lê um bloco do arquivo no intervalo [start, end)
         *

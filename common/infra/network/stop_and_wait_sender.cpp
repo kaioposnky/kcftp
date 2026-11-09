@@ -48,6 +48,9 @@ NetworkSendResponse StopAndWaitSender::sendAndWaitResponse(const Packet& packet)
             if (packet.getType() == PacketType::LS && response_packet.getType() == PacketType::DATA) {
                 return { NetworkSendStatus::Started, recv.size, "DATA received", response_packet };
             }
+            // START exige OK; END exige ACK, não outra resposta de sucesso.
+            if (packet.getType() == PacketType::START_TRANSMISSION && response_packet.getType() == PacketType::ACK) continue;
+            if (packet.getType() == PacketType::END_TRANSMISSION && response_packet.getType() == PacketType::OK) continue;
             if (response_packet.getType() == PacketType::NACK) break;
             if (response_packet.getType() == PacketType::ERROR){
                 // Usa apenas os bytes válidos de Data, sem incluir o padding
