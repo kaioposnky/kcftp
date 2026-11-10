@@ -54,6 +54,10 @@ class FileManagerService {
         // Resolve arquivo existente dentro da raiz a partir do diretório atual.
         std::string resolve_file_path(const std::string& path) const;
 
+        // Resolve o caminho dentro da raiz a partir do diretório atual,
+        // sem exigir que o arquivo exista (serve para destino de escrita).
+        std::string resolve_output_path(const std::string& path) const;
+
         // Retorna o tamanho em bytes de um arquivo existente.
         std::size_t get_file_size(const std::string& path) const;
 
@@ -84,7 +88,7 @@ class FileManagerService {
         * @return true se o arquivo já existia, false se ele acabou de ser criado
         * @throws std::runtime_error se o arquivo não tiver permissão de escrita
         */
-        bool write_file_batch(std::string path, std::size_t start, std::vector<char> content);
+        bool write_file_batch(std::string path, std::size_t start, std::vector<std::byte> content);
 };
 
 }  // namespace kcftp

@@ -18,7 +18,8 @@ enum class NetworkSendStatus {
     SocketError,  // Deu erro ao enviar ou receber pelo socket
     ProtocolError,// A resposta recebida não era válida para o protocolo
     RemoteError,   // O socket remoto respondeu com ERROR
-    SocketClosed
+    SocketClosed, // O socket estava fechado
+    ChunkReceived // Chunk de dados recebido
 };
 
 // Resposta de sendAndWaitAck().
