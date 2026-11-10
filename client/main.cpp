@@ -43,7 +43,7 @@ int main(int argc, char* argv[]) {
 
         std::cout << "Sincronização concluída.\n";
         kcftp::StopAndWaitSender sender(network, 3);
-        kcftp::CommandDispatcher dispatcher(factory, sender, network, 1);
+        kcftp::CommandDispatcher dispatcher(state, factory, sender, network, 1);
         kcftp::AppState local_state;
         kcftp::FileManagerService local_files(&local_state);
         local_files.initialize();

@@ -15,13 +15,13 @@ namespace {
 // Teto da listagem juntada no cliente
 constexpr std::size_t MAX_LISTING_SIZE = 1024 * 1024;
 // O servidor tenta 3 vezes, então a espera por um pacote cobre a retransmissão dele
-constexpr std::uint32_t RECEIVE_ATTEMPTS = 3;
+constexpr std::size_t MAX_RECEIVE_ATTEMPTS = 3;
 
 }  // namespace
 
-CommandDispatcher::CommandDispatcher(PacketFactory& factory, StopAndWaitSender& sender,
+CommandDispatcher::CommandDispatcher(AppState& state, PacketFactory& factory, StopAndWaitSender& sender,
                                      NetworkService& network, Sequence sequence)
-    : factory(factory), sender(sender), network(network), sequence(sequence) {}
+    : factory(factory), state(state), sender(sender), network(network), sequence(sequence) {}
 
 NetworkSendResponse CommandDispatcher::changeDirectory(const std::string& path) {
     // O caminho precisa caber inteiro no Data do comando
@@ -37,8 +37,8 @@ NetworkSendResponse CommandDispatcher::changeDirectory(const std::string& path) 
     return sender.sendAndWaitResponse(cd_request);
 }
 
-PacketReceiveResult CommandDispatcher::waitServerPacket(const Packet& request) {
-    TimeoutService timeout{std::chrono::milliseconds(network.getTimeoutMs() * RECEIVE_ATTEMPTS)};
+PacketReceiveResult CommandDispatcher::waitServerPacket(const Addresses& addresses) {
+    TimeoutService timeout{std::chrono::milliseconds(network.getTimeoutMs() * MAX_RECEIVE_ATTEMPTS)};
     while (!timeout.expired()) {
         const auto remaining = timeout.remainingMilliseconds();
         // Receber com 0 usaria o timeout padrão do socket
@@ -48,15 +48,74 @@ PacketReceiveResult CommandDispatcher::waitServerPacket(const Packet& request) {
         if (received.status != PacketIoStatus::Ok) return received;
 
         // Só aceita pacote do servidor da sessão destinado a este cliente
-        const auto& addresses = received.packet->getAddresses();
-        const auto& sent = request.getAddresses();
-        if (addresses.sender_address == sent.receiver_address &&
-            addresses.receiver_address == sent.sender_address) {
+        const auto& brightness = received.packet->getAddresses();
+        if (brightness.sender_address == addresses.receiver_address &&
+            brightness.receiver_address == addresses.sender_address) {
             return received;
         }
     }
     return {PacketIoStatus::Timeout, std::nullopt, 0};
 }
+
+PacketReceiveResult CommandDispatcher::waitAndRetransmitPacket(const Packet& request) {
+    for (std::size_t i = 0; i < MAX_RECEIVE_ATTEMPTS; ++i) {
+        // Envia o pedido e espera a resposta
+        if (network.sendPacket(request) != PacketIoStatus::Ok) {
+            return {PacketIoStatus::SocketError, std::nullopt, 0};
+        }
+        const auto received = waitServerPacket(request.getAddresses());
+        // Se a resposta chegou, devolve sem retransmitir
+        if (received.status == PacketIoStatus::Ok) return received;
+        // Erro de socket não adianta retransmitir
+        if (received.status == PacketIoStatus::SocketError || received.status == PacketIoStatus::SocketClosed) {
+            return received;
+        }
+        // Timeout ou pacote inválido: continua na próxima iteração
+    }
+    // Tentativas esgotadas, retorna timeout
+    return {PacketIoStatus::Timeout, std::nullopt, 0};
+}
+
+PacketResult CommandDispatcher::handlePacket(const Addresses& addresses, const Packet& packet,
+                                               Sequence& last_sequence, PacketType& last_packet_type,
+                                               bool ack_end) {
+    // Se o ACK se perdeu, confirma o pacote anterior sem copiar os dados de novo
+    if (packet.matchesExpected(addresses.receiver_address, addresses.sender_address, last_sequence) &&
+        packet.getType() == last_packet_type) {
+        if (network.sendPacket(factory.criarACK(last_sequence)) != PacketIoStatus::Ok) {
+            return PacketResult::SocketError;
+        }
+        return PacketResult::Ignored;
+    }
+    // Sequência errada, ignora e espera o próximo pacote
+    if (!packet.matchesExpected(addresses.receiver_address, addresses.sender_address,
+                                nextSequence(last_sequence))) {
+        return PacketResult::Ignored;
+    }
+    // Tipo inesperado, ignora e espera o próximo pacote
+    if (packet.getType() != PacketType::DATA && packet.getType() != PacketType::END_TRANSMISSION) {
+        return PacketResult::Ignored;
+    }
+    if (packet.getType() == PacketType::DATA) {
+        if (network.sendPacket(factory.criarACK(packet.getSequence())) != PacketIoStatus::Ok) {
+            return PacketResult::SocketError;
+        }
+        last_sequence = packet.getSequence();
+        last_packet_type = PacketType::DATA;
+        return PacketResult::Data;
+    }
+    // END_TRANSMISSION
+    if (ack_end) {
+        if (network.sendPacket(factory.criarACK(packet.getSequence())) != PacketIoStatus::Ok) {
+            return PacketResult::SocketError;
+        }
+    }
+    last_sequence = packet.getSequence();
+    last_packet_type = PacketType::END_TRANSMISSION;
+    sequence.after(packet.getSequence());
+    return PacketResult::End;
+}
+
 
 ListDirectoryResult CommandDispatcher::listDirectory() {
     const Packet request = factory.criarLS(getSequence());
@@ -88,7 +147,7 @@ ListDirectoryResult CommandDispatcher::receiveData2(const Packet& request, const
     while(true) {
 
         // Ler os dados retornados
-        const auto response = waitServerPacket(request);
+        const auto response = waitServerPacket(request.getAddresses());
 
         if (response.status == PacketIoStatus::Timeout){
             return {NetworkSendStatus::Timeout, "", "Tempo expirado ao obter dados!"};
