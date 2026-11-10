@@ -1,12 +1,20 @@
 #include "client/controller/file_controller.hpp"
 #include "client/services/command_dispatcher.hpp"
 #include "common/infra/file/file_manager_service.hpp"
+#include "common/infra/network/stop_and_wait_sender.hpp"
+#include "common/protocol/packet.hpp"
 
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
 
 namespace kcftp {
+
+namespace {
+// Pacotes por chamada de download: equilibra escritas em disco e perda de progresso
+constexpr std::size_t DOWNLOAD_CHUNK_PACKETS = 100;
+}  // namespace
 
 FileController::FileController(CommandDispatcher& dispatcher, FileManagerService& files)
     : dispatcher(dispatcher), files(files) {}
@@ -120,7 +128,72 @@ void FileController::handle_cd(const std::string& path) {
 }
 
 void FileController::handle_get(const std::string& filename) {
-    std::cout << "[NETWORK] Requesting file download: " << filename<< "\n";
+    // Valida o destino dentro da raiz local: rejeita ../ e nome vazio
+    std::string file_path;
+    try {
+        file_path = files.resolve_output_path(filename);
+    } catch (const std::exception& error) {
+        std::cerr << "Nome de arquivo inválido: " << error.what() << '\n';
+        return;
+    }
+
+    const auto start_result = dispatcher.startFileDownload(filename);
+
+    if (start_result.status == NetworkSendStatus::Timeout){
+        std::cerr << "Tentativa de iniciar download de arquivo remoto resultou em timeout.\n";
+        return;
+    } else if (start_result.status == NetworkSendStatus::RemoteError && start_result.message.empty()) {
+        std::cerr << "Servidor retornou erro sem mensagem.\n";
+        return;
+    } else if (start_result.status != NetworkSendStatus::Started) {
+        std::cerr << "Falha ao iniciar download de arquivo remoto: " << start_result.message << '\n';
+        return;
+    }
+
+    // Nesse ponto é garantido que enviamos get, recebemos start e demos ack
+    const size_t file_size = start_result.file_size;
+    Sequence last_sequence = start_result.last_sequence;
+    std::cout << start_result.message << '\n';
+
+    // Variáveis para escrita do arquivo
+    size_t file_write_offset = 0;
+
+    // Iniciar recepção dos dados do arquivo de fato
+    constexpr size_t buffer_size = DOWNLOAD_CHUNK_PACKETS * Packet::DATA_MAX;
+    std::vector<std::byte> buffer; // buffer com tamanho do arquivo
+    buffer.reserve(buffer_size);
+
+    // Número de vezes para rodar o download de chunk de arquivos
+    const size_t iterations = std::ceil(file_size / buffer_size);
+    for(size_t i = 0; i < iterations; i ++){
+        // Faz as requisições e salva os dados do arquivo a ser baixado no buffer
+        const auto data_result = dispatcher.downloadFileChunk(buffer, DOWNLOAD_CHUNK_PACKETS, last_sequence);
+        if (data_result.status == NetworkSendStatus::Timeout){
+            std::cerr << "Tentativa de download de arquivo remoto resultou em timeout.\n";
+            return;
+        }
+        if (data_result.status == NetworkSendStatus::RemoteError && data_result.message.empty()){
+            std::cerr << "Servidor retornou erro sem mensagem.\n";
+            return;
+        }
+        if (data_result.status != NetworkSendStatus::ChunkReceived &&
+            data_result.status != NetworkSendStatus::Completed){
+            std::cerr << "Falha ao tentar fazer download de arquivo remoto: " << data_result.message << '\n';
+            return;
+        }
+        last_sequence = data_result.last_sequence;
+        // Escreve a parte do arquivo recebida pelo buffer no arquivo
+        if (!buffer.empty()){
+            files.write_file_batch(file_path, file_write_offset, buffer);
+            file_write_offset += buffer.size(); // Somar offset do que foi lido
+            buffer.clear(); // Limpar o buffer para novos dados
+        }
+        if (data_result.status == NetworkSendStatus::Completed){
+            break;
+        }
+    }
+
+    std::cout << "Arquivo salvo com sucesso em " << file_path << "!" << '\n';
 }
 
 void FileController::handle_put(const std::string& filename) {

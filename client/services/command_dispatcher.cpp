@@ -116,9 +116,8 @@ PacketResult CommandDispatcher::handlePacket(const Addresses& addresses, const P
     return PacketResult::End;
 }
 
-
 ListDirectoryResult CommandDispatcher::listDirectory() {
-    const Packet request = factory.criarLS(getSequence());
+    const Packet& request = factory.criarLS(getSequence());
 
     // O sender retransmite o pedido e espera DATA ou ERROR
     const auto result = sender.sendAndWaitResponse(request);
@@ -130,6 +129,90 @@ ListDirectoryResult CommandDispatcher::listDirectory() {
         return {result.status, "", result.message};
     }
     return receiveData2(request, *result.packet);
+}
+
+DownloadStartResult CommandDispatcher::startFileDownload(const std::string& filename){
+    // validação do nome do arquivo
+    if (filename.empty() || filename.size() > Packet::DATA_MAX) {
+        return {NetworkSendStatus::ProtocolError, 0, 0, "O nome do arquivo deve ter entre 1 e 117 bytes!"};
+    }
+
+    Size size = static_cast<Size>(filename.size());
+
+    Data data{};
+    // Copia o caminho no Data
+    std::memcpy(data.data(), filename.data(), filename.size());
+    const Packet& request = factory.criarGET(getSequence(), size, data);
+    const auto& response = waitAndRetransmitPacket(request);
+
+    if (response.status == PacketIoStatus::Timeout){
+        return {NetworkSendStatus::Timeout, 0, 0, "Tempo expirado ao obter START do GET!"};
+    }
+
+    if (response.status != PacketIoStatus::Ok || !response.packet){
+        return {NetworkSendStatus::SocketError, 0, 0, "Falha ao receber resposta do GET!"};
+    }
+
+    // Pega os bytes do dado do START que contém o tamanho do arquivo e transforma em size_t (magia)
+    const auto& start_data = response.packet->getData();
+    const size_t file_size = std::stoull(reinterpret_cast<const char*>(start_data.data()));
+
+    // Retornamos o tamanho do arquivo e que conseguimos iniciar o download
+    return {NetworkSendStatus::Started, file_size, request.getSequence(), "Download do arquivo iniciado com sucesso! Tamanho total: " + std::to_string(file_size)};
+}
+
+DownloadChunkResult CommandDispatcher::downloadFileChunk(std::vector<std::byte>& buffer, size_t read_amount, Sequence last_sequence) {
+    // Addresses da sessão vêm do AppState usado pela factory
+    const Addresses addresses(state.get_remote_mac_address(), state.get_local_mac_address());
+    size_t i = 0;
+    size_t bytes_read = 0;
+    PacketType last_packet_type = PacketType::START_TRANSMISSION;
+
+    // Loop para ler N pacotes de salvar no buffer
+    while(true){
+        const auto response = waitServerPacket(addresses);
+
+        if (response.status == PacketIoStatus::Timeout){
+            return {NetworkSendStatus::Timeout, bytes_read, last_sequence, "Tempo expirado ao obter dados!"};
+        }
+
+        if (response.status == PacketIoStatus::InvalidPacket){
+            continue; // Pacote inválido, espera timeout do servidor
+        }
+
+        if (response.status != PacketIoStatus::Ok || !response.packet) {
+            return {NetworkSendStatus::SocketError, bytes_read, last_sequence, "Falha ao receber resposta de dados do GET!"};
+        }
+
+        // Teoricamente é o pacote que o servidor nos enviou,
+        // aqui pode ser DATA ou END_TRANSMISSION apenas
+        const Packet& packet = *response.packet;
+        const PacketResult result = handlePacket(addresses, packet, last_sequence, last_packet_type, true);
+
+        // Erro de socket ao confirmar, aborta
+        if (result == PacketResult::SocketError) {
+            return {NetworkSendStatus::SocketError, bytes_read, last_sequence, "Falha ao confirmar pacote do GET!"};
+        }
+        // Ignorado (duplicata, sequência ou tipo inesperado), espera o próximo
+        if (result == PacketResult::Ignored) {
+            continue;
+        }
+        // Chegou no fim ou da transmissão, retorna qnt de bytes lidos e que foi completado
+        if (result == PacketResult::End) {
+            return {NetworkSendStatus::Completed, bytes_read, last_sequence, "Todas as partes do arquivo obtidas com sucesso!"};
+        }
+        if(i >= read_amount){
+            return {NetworkSendStatus::ChunkReceived, bytes_read, last_sequence, "Partes do arquivo obtidas com sucesso!"};
+        }
+        // Se chegou novo dado, escreve no buffer
+        if (result == PacketResult::Data) {
+            // Escreve os dados do pacote no buffer (esse auto& foi mágico)
+            const auto& data = packet.getData();
+            buffer.insert(buffer.end(), data.data(), data.data() + packet.getSize());
+            bytes_read += packet.getSize();
+            i++;
+        }
+    }
 }
 
 ListDirectoryResult CommandDispatcher::receiveData2(const Packet& request, const Packet& first) {
@@ -157,50 +240,33 @@ ListDirectoryResult CommandDispatcher::receiveData2(const Packet& request, const
             continue; // Pacote inválido, espera timeout do servidor
         }
 
-        if (response.status != PacketIoStatus::Ok || !response.packet){
+        if (response.status != PacketIoStatus::Ok || !response.packet) {
             return {NetworkSendStatus::SocketError, "", "Falha ao receber resposta do LS!"};
         }
-
         // Teoricamente é o pacote que o servidor nos enviou,
         // aqui pode ser DATA ou END_TRANSMISSION apenas
         const Packet& packet = *response.packet;
-        // Se o ACK se perdeu, confirma o pacote anterior sem copiar os dados de novo
-        const auto& addresses = request.getAddresses();
-        if (packet.matchesExpected(addresses.receiver_address, addresses.sender_address, last_sequence) &&
-            packet.getType() == last_packet_type) {
-            if (network.sendPacket(factory.criarACK(last_sequence)) != PacketIoStatus::Ok) {
-                return {NetworkSendStatus::SocketError, "", "Falha ao reenviar ACK!"};
-            }
+        const PacketResult result = handlePacket(request.getAddresses(), packet, last_sequence, last_packet_type, false);
+
+        // Erro de socket ao confirmar, aborta
+        if (result == PacketResult::SocketError) {
+            return {NetworkSendStatus::SocketError, "", "Falha ao confirmar pacote do LS!"};
+        }
+        // Ignorado (duplicata, sequência ou tipo inesperado), espera o próximo
+        if (result == PacketResult::Ignored) {
             continue;
         }
-
-        if (!packet.matchesExpected(addresses.receiver_address, addresses.sender_address,
-                                    nextSequence(last_sequence))) {
-            continue;
+        // Chegou no fim, retorna o conteúdo
+        if (result == PacketResult::End) {
+            return {NetworkSendStatus::Completed, std::move(content), ""};
         }
-
-        if (packet.getType() == PacketType::DATA){
-            if (packet.getSize() + content.size() > MAX_LISTING_SIZE){
+        // Se chegou novo dado, escreve no buffer
+        if (result == PacketResult::Data) {
+            if (packet.getSize() + content.size() > MAX_LISTING_SIZE)
                 return {NetworkSendStatus::ProtocolError, "", "A lista do diretório excede 1 MB"};
-            }
             // Traduz os bytes do Data do pacote para string para colocar no conteúdo do ls
             content.append(reinterpret_cast<const char*>(packet.getData().data()), packet.getSize());
         }
-        else if (packet.getType() != PacketType::END_TRANSMISSION){
-            continue; // Tipo inesperado, aguarda outro pacote
-        }
-
-        // END encerra o LS sem ACK; somente DATA precisa de confirmação
-        if (packet.getType() == PacketType::END_TRANSMISSION) {
-            sequence.after(packet.getSequence());
-            return {NetworkSendStatus::Completed, std::move(content), ""};
-        }
-        if (network.sendPacket(factory.criarACK(packet.getSequence())) != PacketIoStatus::Ok) {
-            return {NetworkSendStatus::SocketError, "", "Falha ao enviar ACK!"};
-        }
-        last_sequence = packet.getSequence();
-        last_packet_type = packet.getType();
-    }
 }
 
 
@@ -208,4 +274,5 @@ Sequence CommandDispatcher::getSequence() {
     return sequence.take();
 }
 
+}  // namespace kcftp
 }  // namespace kcftp

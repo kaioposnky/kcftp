@@ -6,12 +6,27 @@
 #include "common/models/states/app_state.hpp"
 
 #include <string>
+#include <vector>
 
 namespace kcftp {
 
 struct ListDirectoryResult {
     NetworkSendStatus status;
     std::string content;
+    std::string message;
+};
+
+struct DownloadStartResult {
+    NetworkSendStatus status;
+    std::size_t file_size;
+    Sequence last_sequence;
+    std::string message;
+};
+
+struct DownloadChunkResult {
+    NetworkSendStatus status;
+    std::size_t bytes_read;
+    Sequence last_sequence;
     std::string message;
 };
 
@@ -25,6 +40,10 @@ public:
     NetworkSendResponse changeDirectory(const std::string& path);
     // Pede o LS e junta os DATA recebidos até o END; Completed significa listagem inteira
     ListDirectoryResult listDirectory();
+    // Inicia GET que baixa um arquivo do servidor
+    DownloadStartResult startFileDownload(const std::string& filename);
+    // Baixa os arquivos do servidor pelo GET iniciado
+    DownloadChunkResult downloadFileChunk(std::vector<std::byte>& buffer, size_t read_amount, Sequence last_sequence);
     // Devolve a sequência atual e prepara a próxima
     Sequence getSequence();
 
