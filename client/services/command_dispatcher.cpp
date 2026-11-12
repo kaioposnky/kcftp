@@ -1,5 +1,6 @@
 #include "client/services/command_dispatcher.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <optional>
@@ -269,6 +270,69 @@ ListDirectoryResult CommandDispatcher::receiveData2(const Packet& request, const
             content.append(reinterpret_cast<const char*>(packet.getData().data()), packet.getSize());
         }
     }
+}
+
+NetworkSendResponse CommandDispatcher::startFileUpload(const std::string& remote_filename, std::size_t file_size) {
+    // O nome do arquivo precisa caber inteiro no Data do comando PUT (1 a 117 bytes)
+    if (remote_filename.empty() || remote_filename.size() > Packet::DATA_MAX) {
+        return {NetworkSendStatus::ProtocolError, 0, "O nome do arquivo deve ter entre 1 e 117 bytes!"};
+    }
+
+    // 1. Envia o comando PUT e espera OK (ou ERROR se o servidor recusar o caminho)
+    Data name_data{};
+    std::memcpy(name_data.data(), remote_filename.data(), remote_filename.size());
+    const Packet put_request = factory.criarPUT(
+        getSequence(), static_cast<Size>(remote_filename.size()), name_data);
+
+    const auto put_response = sender.sendAndWaitResponse(put_request);
+    if (put_response.status != NetworkSendStatus::Completed) {
+        return put_response;
+    }
+
+    // 2. Envia START_TRANSMISSION com o tamanho total em texto decimal e espera OK
+    const std::string size_text = std::to_string(file_size);
+    if (size_text.size() > Packet::DATA_MAX) {
+        return {NetworkSendStatus::ProtocolError, 0, "Tamanho de arquivo excede o limite do pacote."};
+    }
+
+    Data size_data{};
+    std::memcpy(size_data.data(), size_text.data(), size_text.size());
+    const Packet start_request = factory.criarSTART_TRANSMISSION(
+        getSequence(), static_cast<Size>(size_text.size()), size_data);
+
+    return sender.sendAndWaitResponse(start_request);
+}
+
+NetworkSendResponse CommandDispatcher::uploadFileBlock(const std::vector<char>& block) {
+    std::size_t offset = 0;
+    while (offset < block.size()) {
+        // Cada pacote DATA transporta no máximo 117 bytes
+        const std::size_t count = std::min<std::size_t>(Packet::DATA_MAX, block.size() - offset);
+
+        Data payload{};
+        for (std::size_t i = 0; i < count; ++i) {
+            payload[i] = static_cast<std::byte>(block[offset + i]);
+        }
+
+        // Envia o pedaço e bloqueia no para-e-espera até receber o ACK do servidor
+        const Packet data_packet = factory.criarDATA(
+            getSequence(), static_cast<Size>(count), payload);
+        const auto data_response = sender.sendAndWaitResponse(data_packet);
+
+        if (data_response.status != NetworkSendStatus::Acknowledged) {
+            return data_response;
+        }
+
+        offset += count;
+    }
+
+    return {NetworkSendStatus::Acknowledged, block.size(), "Bloco enviado com sucesso."};
+}
+
+NetworkSendResponse CommandDispatcher::finishFileUpload() {
+    // Envia END_TRANSMISSION e exige o ACK obrigatório de encerramento
+    const Packet end_request = factory.criarEND_TRANSMISSION(getSequence());
+    return sender.sendAndWaitResponse(end_request);
 }
 
 Sequence CommandDispatcher::getSequence() {
