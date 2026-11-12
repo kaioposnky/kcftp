@@ -5,6 +5,7 @@
 #include "common/infra/file/file_manager_service.hpp"
 #include <optional>
 #include <string>
+#include <cstddef>
 
 namespace kcftp {
 
@@ -23,7 +24,18 @@ class CommandService {
 
         std::optional<Packet> handleCd(const Packet& packet);
         std::optional<Packet> handleLS(const Packet& packet);
-        bool sendData(const std::string& content, Sequence sequence);
+        std::optional<Packet> handleGET(const Packet& packet);
+        /**
+         * Divide o conteúdo em pacotes DATA e espera o ACK de cada um.
+         * Conteúdo vazio envia um DATA de tamanho zero; não envia END.
+         * content aponta para os bytes a enviar; size é a quantidade de bytes.
+         *
+         * sequence começa com a sequência do primeiro DATA e é atualizada
+         * após cada ACK, ficando pronta para o próximo pacote.
+         * Retorna true se todos os DATA forem confirmados; false se algum
+         * envio não receber ACK, interrompendo o envio dos dados restantes.
+         */
+        bool sendData(const char* content, std::size_t size, Sequence& sequence);
         Packet errorResponse(const Packet& request, const std::string& message);
 };
 

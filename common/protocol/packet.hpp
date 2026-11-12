@@ -216,7 +216,11 @@ class Packet {
             // Cada byte ocupa uma das quatro posições da palavra de 32 bits
             for (std::size_t i = 0; i < size; ++i) {
                 const auto value = std::to_integer<CRC>(data[i]);
-                const auto shift = 24 - 8 * (i % 4);
+                const auto shift = 24 - 8 * (i % 4); // Deslocamento a cada quatro bytes
+                // i % 4 = 0 = 24 1 byte
+                // i % 4 = 1 = 16 2 byte
+                // i % 4 = 2 = 8 3 byte
+                // i % 4 = 3 = 0 4 byte
                 parity ^= value << shift;
             }
             return parity;

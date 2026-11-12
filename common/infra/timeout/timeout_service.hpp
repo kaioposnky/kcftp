@@ -10,6 +10,9 @@ class TimeoutService {
         // Cria um prazo absoluto; a medição usa relógio monotônico.
         explicit TimeoutService(std::chrono::milliseconds timeout);
 
+        // Começa um prazo novo, para operações seguintes no mesmo objeto
+        void restart(std::chrono::milliseconds timeout);
+
         // Informa se o prazo venceu.
         bool expired() const;
 

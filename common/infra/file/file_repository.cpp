@@ -147,11 +147,11 @@ std::vector<char> FileRepository::read_bytes(std::size_t start, std::size_t end)
     return content;
 }
 
-void FileRepository::write_bytes(std::vector<char>& content) {
+void FileRepository::write_bytes(std::vector<std::byte>& content) {
     write_bytes(0, content);
 }
 
-void FileRepository::write_bytes(std::size_t start, std::vector<char>& content) {
+void FileRepository::write_bytes(std::size_t start, std::vector<std::byte>& content) {
     // Checa se o arquivo está com permissão de escrita
     check_write_permission();
 
@@ -162,7 +162,7 @@ void FileRepository::write_bytes(std::size_t start, std::vector<char>& content) 
     // stream de escrita do arquivo iniciando na posição start
     stream.seekp(start);
 
-    stream.write(content.data(), content.size());
+    stream.write(reinterpret_cast<const char*>(content.data()), static_cast<std::streamsize>(content.size()));
     stream.flush(); // Limpa o buffer de escrita
 
     // Chama getSize para atualizar o cache

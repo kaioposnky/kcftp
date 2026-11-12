@@ -135,7 +135,7 @@ class FileRepository {
         * @param content Bytes a serem gravados
         * @throws std::runtime_error se o arquivo não tiver permissão de escrita
         */
-        void write_bytes(std::vector<char>& content);
+        void write_bytes(std::vector<std::byte>& content);
 
         /**
         * @brief Escreve os bytes do conteúdo a partir de uma posição no arquivo
@@ -145,7 +145,7 @@ class FileRepository {
         * @throws std::runtime_error se start > tamanho do arquivo ou se o arquivo
         * não tiver permissão de escrita
         */
-        void write_bytes(std::size_t start, std::vector<char>& content);
+        void write_bytes(std::size_t start, std::vector<std::byte>& content);
 };
 
 }  // namespace kcftp

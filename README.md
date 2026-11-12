@@ -45,7 +45,9 @@ client/       # código do cliente
 
 ## Pendências
 
-- [ ] Implementar `handleGet` e `resolve_file_path` (stream de GET).
+- [ ] Integrar o cliente ao `GET`; o servidor envia o tamanho em bytes como texto decimal no `START` e transmite o arquivo em blocos.
+- [ ] Seguir a regra base nos fluxos de transferência: comando → `START` → `OK` → `DATA`/`ACK` → `END`/`ACK`. Adequar o `LS` atual, que ainda começa com `DATA` e não confirma `END`; implementar `GET` e `PUT` conforme a regra.
+- [ ] Definir como aplicar essa regra a `CD`, sincronização e encerramento, que hoje usam respostas diretas; `LCD` e `LLS` são locais e não trocam pacotes.
 - [ ] Retransmitir o pedido de `LS`/`GET` repetido enquanto um stream está em andamento e rejeitar ACK fora da sequência esperada (guardar o pedido que originou o stream).
 - [ ] Implementar `PUT`: receber `START`/`DATA`/`END`, gravar e deduplicar por sequência.
 - [ ] Implementar a interface visual do cliente e o envio/ACK dos comandos.

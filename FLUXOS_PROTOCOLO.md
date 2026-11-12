@@ -18,6 +18,12 @@ flowchart LR
 - Sequência: **0 a 15**, voltando a 0. `ACK` usa a sequência do pacote confirmado.
 - O enunciado exige paridade vertical de 32 bits. O código calcula e compara 32 bits sobre os bytes válidos de `Data`; falta confirmar no material de sala se outros campos também são protegidos.
 - O enunciado exige mensagens de 64 a 128 bytes; a relação dos limites com o quadro serializado ainda precisa ser conferida.
+## Regra base definida para os fluxos
+
+- Comando → `START_TRANSMISSION` → `OK` → cada `DATA` com seu `ACK` → `END_TRANSMISSION` → `ACK` obrigatório.
+- Nos diagramas abaixo, o comportamento implementado permanece identificado como tal. Os fluxos que ainda não seguem essa regra precisam ser adequados; a direção dos pacotes de cada comando e os detalhes ainda não definidos devem ser alinhados antes da implementação.
+- `LCD` e `LLS` são locais e não trocam pacotes; a aplicação da regra a sincronização, encerramento e comandos sem dados, como `CD`, ainda precisa ser definida sem inventar mensagens.
+
 
 ## Sincronização — implementada
 
@@ -83,7 +89,7 @@ sequenceDiagram
 
 O caminho usa 1 a 117 bytes, sem `cd ` nem terminador nulo. Não há ACK separado do comando. O cliente exibe a mensagem do `ERROR`; `R:` representa o caminho navegado e pode divergir do caminho real se houver links simbólicos.
 
-## LS remoto — servidor implementado; cliente em andamento
+## LS remoto — implementado; adequação à regra base pendente
 
 ```mermaid
 sequenceDiagram
@@ -105,16 +111,30 @@ sequenceDiagram
 - O cliente em desenvolvimento junta os bytes válidos de `DATA`, com teto de 1 MiB. Um pacote válido repetido recebe novo ACK sem duplicar conteúdo.
 - O sender retransmite o pedido `LS` e aceita `DATA` como primeira resposta. Pacotes inválidos são descartados; o cliente aguarda retransmissão quando não há origem confiável.
 - Se `END` se perder, o cliente encerra por timeout; o servidor não retransmite nem aguarda ACK do `END`.
+- **TODO:** adequar o `LS` à regra base: incluir `START`/`OK` e confirmar o `END` com `ACK`; o comportamento implementado acima permanece em vigor até a alteração.
 
-## GET remoto — não concluído
+## GET remoto — servidor implementado; cliente pendente
 
 ```mermaid
-flowchart LR
-    C[Cliente solicita arquivo] --> S[Servidor lê arquivo]
-    S -->|dados| C2[Cliente recebe e grava]
+sequenceDiagram
+    participant C as Cliente
+    participant S as Servidor
+    C->>S: GET (nome do arquivo)
+    S-->>C: START_TRANSMISSION (tamanho em bytes, texto decimal)
+    C->>S: OK
+    loop Para cada pacote de dados
+        S-->>C: DATA
+        C->>S: ACK
+    end
+    S-->>C: END_TRANSMISSION
+    C->>S: ACK obrigatório
 ```
 
-Direção prevista. Mensagens, erros e confirmações ainda precisam ser definidos conforme o protocolo de sala; não presumir que o envio em memória do `LS` serve para arquivos grandes.
+- O servidor aguarda `OK` após `START` e `ACK` após cada `DATA` e após `END`; o cliente ainda não implementa esse fluxo.
+- Se o `END` não for confirmado, o servidor informa no terminal que não recebeu o ACK.
+- O servidor lê blocos de até 5 MiB e os divide em pacotes `DATA` de até 117 bytes, sem enviar `END` entre blocos. Arquivo vazio envia `START` e `END` sem `DATA`.
+- O `START` contém o tamanho do arquivo em bytes como texto decimal; arquivo vazio envia `0`. A sequência começa no pedido, avança após `START` e cada `DATA` e é usada no `END`.
+- A confirmação obrigatória do `END` faz parte da regra base; a adequação do `LS` ainda está pendente.
 
 ## PUT remoto — não concluído
 
@@ -123,11 +143,12 @@ flowchart LR
     C[Cliente lê arquivo] -->|dados| S[Servidor recebe e grava]
 ```
 
-Direção prevista. A sequência de mensagens e o resultado final ainda precisam de definição. Pacotes repetidos não devem ser gravados duas vezes.
+Pendente: implementar `PUT` conforme a regra base, com cliente enviando os dados ao servidor. A direção e os detalhes do pedido, `START` e `OK` ainda precisam ser alinhados. Pacotes repetidos não devem ser gravados duas vezes.
 
 ## Pendências gerais
 
-- Corrigir a paridade vertical e concluir o `LS`, inclusive ACK perdido do `END`.
+- Adequar `LS` à regra base e definir como ela se aplica a `CD`, sincronização e encerramento; `GET` e `PUT` ainda precisam ser implementados conforme a regra.
+- Confirmar quais campos são cobertos pela paridade vertical.
 - Definir duplicatas entre comandos e o tratamento de respostas antigas após a volta da sequência de 4 bits.
 - Definir liberação de servidores não escolhidos e timeout de inatividade da sessão.
 - Concluir `GET` e `PUT` e validar cliente e servidor conectados diretamente por cabo, como exige o enunciado. Wi-Fi e interfaces virtuais são verificações adicionais.

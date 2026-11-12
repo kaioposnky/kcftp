@@ -3,8 +3,10 @@
 #include "common/infra/network/network_service.hpp"
 #include "common/infra/network/stop_and_wait_sender.hpp"
 #include "common/protocol/packet_factory.hpp"
+#include "common/models/states/app_state.hpp"
 
 #include <string>
+#include <vector>
 
 namespace kcftp {
 
@@ -14,14 +16,34 @@ struct ListDirectoryResult {
     std::string message;
 };
 
+struct DownloadStartResult {
+    NetworkSendStatus status;
+    std::size_t file_size;
+    Sequence last_sequence;
+    std::string message;
+};
+
+struct DownloadChunkResult {
+    NetworkSendStatus status;
+    std::size_t bytes_read;
+    Sequence last_sequence;
+    std::string message;
+};
+
+enum class PacketResult { Data, End, Ignored, SocketError };
+
 class CommandDispatcher {
 public:
-    CommandDispatcher(PacketFactory& factory, StopAndWaitSender& sender, NetworkService& network, Sequence sequence);
+    CommandDispatcher(AppState& state, PacketFactory& factory, StopAndWaitSender& sender, NetworkService& network, Sequence sequence);
 
     // Monta e envia o CD para o servidor da sessão
     NetworkSendResponse changeDirectory(const std::string& path);
     // Pede o LS e junta os DATA recebidos até o END; Completed significa listagem inteira
     ListDirectoryResult listDirectory();
+    // Inicia GET que baixa um arquivo do servidor
+    DownloadStartResult startFileDownload(const std::string& filename);
+    // Baixa os arquivos do servidor pelo GET iniciado
+    DownloadChunkResult downloadFileChunk(std::vector<std::byte>& buffer, size_t read_amount, Sequence last_sequence);
     // Devolve a sequência atual e prepara a próxima
     Sequence getSequence();
 
@@ -42,10 +64,17 @@ private:
     };
 
     // Espera o próximo pacote do servidor da sessão; pacote corrompido volta como InvalidPacket
-    PacketReceiveResult waitServerPacket(const Packet& request);
+    PacketReceiveResult waitServerPacket(const Addresses& addresses);
+    // Envia o pedido e reenvia se a resposta não vier ou vier inválida
+    PacketReceiveResult waitAndRetransmitPacket(const Packet& request);
+    // Valida e confirma um pacote recebido do servidor
+    PacketResult handlePacket(const Addresses& addresses, const Packet& packet,
+                              Sequence& last_sequence, PacketType& last_packet_type,
+                              bool ack_end);
     ListDirectoryResult receiveData2(const Packet& request, const Packet& start);
 
     PacketFactory& factory;
+    AppState& state;
     StopAndWaitSender& sender;
     NetworkService& network;
     SequenceCounter sequence;

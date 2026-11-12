@@ -79,15 +79,43 @@ std::string FileManagerService::get_current_dir_files() const {
     }
     return listing;
 }
+std::string FileManagerService::resolve_output_path(const std::string& path) const {
+    if (path.empty() || path.find('\0') != std::string::npos || app_state->get_root_path().empty()) {
+        throw std::invalid_argument("Caminho inválido ou serviço não inicializado");
+    }
+
+    const auto root = std::filesystem::canonical(app_state->get_root_path());
+    // weakly_canonical não exige que o caminho exista, ao contrário do canonical
+    const auto target = std::filesystem::weakly_canonical(std::filesystem::path(get_current_path()) / path);
+    auto root_part = root.begin();
+    auto target_part = target.begin();
+    for (; root_part != root.end() && target_part != target.end(); ++root_part, ++target_part) {
+        if (*root_part != *target_part) throw std::runtime_error("Caminho fora da raiz permitida");
+    }
+    if (root_part != root.end()) throw std::runtime_error("Caminho fora da raiz permitida");
+    return target.string();
+}
+
+std::string FileManagerService::resolve_file_path(const std::string& path) const {
+    const std::string resolved = resolve_output_path(path);
+    if (!std::filesystem::is_regular_file(resolved)) throw std::runtime_error("O caminho não é um arquivo regular");
+    return resolved;
+}
+
 
 // GET
+std::size_t FileManagerService::get_file_size(const std::string& path) const {
+    auto file = FileRepository::open(path);
+    return file.getSize();
+}
+
 std::vector<char> FileManagerService::read_file_batch(std::string path, std::size_t start, std::size_t end) {
     auto file = FileRepository::open(path);
     return file.read_bytes(start, end);
 }
 
 // PUT
-bool FileManagerService::write_file_batch(std::string path, std::size_t start, std::vector<char> content) {
+bool FileManagerService::write_file_batch(std::string path, std::size_t start, std::vector<std::byte> content) {
     try {
         auto file = FileRepository::open(path);
         file.write_bytes(start, content);
