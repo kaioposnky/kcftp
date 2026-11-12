@@ -1,12 +1,14 @@
 #include "client/services/command_dispatcher.hpp"
-#include "common/infra/network/network_service.hpp"
-#include "common/infra/network/stop_and_wait_sender.hpp"
-#include "common/protocol/packet.hpp"
-#include "common/infra/timeout/timeout_service.hpp"
+
 #include <chrono>
 #include <cstring>
 #include <optional>
 #include <string>
+
+#include "common/infra/network/network_service.hpp"
+#include "common/infra/network/stop_and_wait_sender.hpp"
+#include "common/infra/timeout/timeout_service.hpp"
+#include "common/protocol/packet.hpp"
 
 namespace kcftp {
 
@@ -77,8 +79,8 @@ PacketReceiveResult CommandDispatcher::waitAndRetransmitPacket(const Packet& req
 }
 
 PacketResult CommandDispatcher::handlePacket(const Addresses& addresses, const Packet& packet,
-                                               Sequence& last_sequence, PacketType& last_packet_type,
-                                               bool ack_end) {
+                                             Sequence& last_sequence, PacketType& last_packet_type,
+                                             bool ack_end) {
     // Se o ACK se perdeu, confirma o pacote anterior sem copiar os dados de novo
     if (packet.matchesExpected(addresses.receiver_address, addresses.sender_address, last_sequence) &&
         packet.getType() == last_packet_type) {
@@ -131,7 +133,7 @@ ListDirectoryResult CommandDispatcher::listDirectory() {
     return receiveData2(request, *result.packet);
 }
 
-DownloadStartResult CommandDispatcher::startFileDownload(const std::string& filename){
+DownloadStartResult CommandDispatcher::startFileDownload(const std::string& filename) {
     // validação do nome do arquivo
     if (filename.empty() || filename.size() > Packet::DATA_MAX) {
         return {NetworkSendStatus::ProtocolError, 0, 0, "O nome do arquivo deve ter entre 1 e 117 bytes!"};
@@ -145,11 +147,11 @@ DownloadStartResult CommandDispatcher::startFileDownload(const std::string& file
     const Packet& request = factory.criarGET(getSequence(), size, data);
     const auto& response = waitAndRetransmitPacket(request);
 
-    if (response.status == PacketIoStatus::Timeout){
+    if (response.status == PacketIoStatus::Timeout) {
         return {NetworkSendStatus::Timeout, 0, 0, "Tempo expirado ao obter START do GET!"};
     }
 
-    if (response.status != PacketIoStatus::Ok || !response.packet){
+    if (response.status != PacketIoStatus::Ok || !response.packet) {
         return {NetworkSendStatus::SocketError, 0, 0, "Falha ao receber resposta do GET!"};
     }
 
@@ -169,15 +171,15 @@ DownloadChunkResult CommandDispatcher::downloadFileChunk(std::vector<std::byte>&
     PacketType last_packet_type = PacketType::START_TRANSMISSION;
 
     // Loop para ler N pacotes de salvar no buffer
-    while(true){
+    while (true) {
         const auto response = waitServerPacket(addresses);
 
-        if (response.status == PacketIoStatus::Timeout){
+        if (response.status == PacketIoStatus::Timeout) {
             return {NetworkSendStatus::Timeout, bytes_read, last_sequence, "Tempo expirado ao obter dados!"};
         }
 
-        if (response.status == PacketIoStatus::InvalidPacket){
-            continue; // Pacote inválido, espera timeout do servidor
+        if (response.status == PacketIoStatus::InvalidPacket) {
+            continue;  // Pacote inválido, espera timeout do servidor
         }
 
         if (response.status != PacketIoStatus::Ok || !response.packet) {
@@ -201,7 +203,7 @@ DownloadChunkResult CommandDispatcher::downloadFileChunk(std::vector<std::byte>&
         if (result == PacketResult::End) {
             return {NetworkSendStatus::Completed, bytes_read, last_sequence, "Todas as partes do arquivo obtidas com sucesso!"};
         }
-        if(i >= read_amount){
+        if (i >= read_amount) {
             return {NetworkSendStatus::ChunkReceived, bytes_read, last_sequence, "Partes do arquivo obtidas com sucesso!"};
         }
         // Se chegou novo dado, escreve no buffer
@@ -227,17 +229,16 @@ ListDirectoryResult CommandDispatcher::receiveData2(const Packet& request, const
     PacketType last_packet_type = PacketType::DATA;
 
     // Loop para receber os dados
-    while(true) {
-
+    while (true) {
         // Ler os dados retornados
         const auto response = waitServerPacket(request.getAddresses());
 
-        if (response.status == PacketIoStatus::Timeout){
+        if (response.status == PacketIoStatus::Timeout) {
             return {NetworkSendStatus::Timeout, "", "Tempo expirado ao obter dados!"};
         }
 
-        if (response.status == PacketIoStatus::InvalidPacket){
-            continue; // Pacote inválido, espera timeout do servidor
+        if (response.status == PacketIoStatus::InvalidPacket) {
+            continue;  // Pacote inválido, espera timeout do servidor
         }
 
         if (response.status != PacketIoStatus::Ok || !response.packet) {
@@ -267,12 +268,11 @@ ListDirectoryResult CommandDispatcher::receiveData2(const Packet& request, const
             // Traduz os bytes do Data do pacote para string para colocar no conteúdo do ls
             content.append(reinterpret_cast<const char*>(packet.getData().data()), packet.getSize());
         }
+    }
 }
-
 
 Sequence CommandDispatcher::getSequence() {
     return sequence.take();
 }
 
-}  // namespace kcftp
 }  // namespace kcftp
