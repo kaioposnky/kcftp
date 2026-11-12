@@ -45,7 +45,8 @@ class RawSocket {
         * @param timeout_ms_ Quanto tempo o recv espera, em milissegundos (padrão 40000)
         * @throws std::runtime_error se o bind der errado
         */
-        RawSocket(std::string& network_card_name, std::uint32_t timeout_ms_ = 40000){
+       //MUDEI O TIMEOUT KAIO, 40s ME QUEBROU INTEIRO
+        RawSocket(std::string& network_card_name, std::uint32_t timeout_ms_ = 500){
             interface_name = network_card_name;
             open(interface_name);
             timeout_ms = timeout_ms_;
