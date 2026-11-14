@@ -9,6 +9,7 @@
 
 #include "common/infra/network/network_service.hpp"
 #include "common/infra/network/stop_and_wait_sender.hpp"
+#include "common/infra/transfer_progress.hpp"
 #include "common/infra/timeout/timeout_service.hpp"
 #include "common/protocol/packet.hpp"
 
@@ -217,7 +218,7 @@ DownloadChunkResult CommandDispatcher::downloadFileChunk(std::vector<std::byte>&
         const auto response = waitServerPacket(addresses);
 
         if (response.status == PacketIoStatus::Timeout) {
-            return {NetworkSendStatus::Timeout, bytes_read, last_sequence, "Tempo expirado ao obter dados!"};
+            return {NetworkSendStatus::Timeout, bytes_read, last_sequence, i, "Tempo expirado ao obter dados!"};
         }
 
         if (response.status == PacketIoStatus::InvalidPacket) {
@@ -225,7 +226,7 @@ DownloadChunkResult CommandDispatcher::downloadFileChunk(std::vector<std::byte>&
         }
 
         if (response.status != PacketIoStatus::Ok || !response.packet) {
-            return {NetworkSendStatus::SocketError, bytes_read, last_sequence, "Falha ao receber resposta de dados do GET!"};
+            return {NetworkSendStatus::SocketError, bytes_read, last_sequence, i, "Falha ao receber resposta de dados do GET!"};
         }
 
         // Teoricamente é o pacote que o servidor nos enviou,
@@ -235,7 +236,7 @@ DownloadChunkResult CommandDispatcher::downloadFileChunk(std::vector<std::byte>&
 
         // Erro de socket ao confirmar, aborta
         if (result == PacketResult::SocketError) {
-            return {NetworkSendStatus::SocketError, bytes_read, last_sequence, "Falha ao confirmar pacote do GET!"};
+            return {NetworkSendStatus::SocketError, bytes_read, last_sequence, i, "Falha ao confirmar pacote do GET!"};
         }
         // Ignorado (duplicata, sequência ou tipo inesperado), espera o próximo
         if (result == PacketResult::Ignored) {
@@ -243,7 +244,7 @@ DownloadChunkResult CommandDispatcher::downloadFileChunk(std::vector<std::byte>&
         }
         // Chegou no fim ou da transmissão, retorna qnt de bytes lidos e que foi completado
         if (result == PacketResult::End) {
-            return {NetworkSendStatus::Completed, bytes_read, last_sequence, "Todas as partes do arquivo obtidas com sucesso!"};
+            return {NetworkSendStatus::Completed, bytes_read, last_sequence, i, "Todas as partes do arquivo obtidas com sucesso!"};
         }
         // Se chegou novo dado, escreve no buffer
         if (result == PacketResult::Data) {
@@ -254,7 +255,7 @@ DownloadChunkResult CommandDispatcher::downloadFileChunk(std::vector<std::byte>&
             i++;
             // verifica se chegou no fim do recebimento
             if (i >= read_amount) {
-                return {NetworkSendStatus::ChunkReceived, bytes_read, last_sequence, "Partes do arquivo obtidas com sucesso!"};
+                return {NetworkSendStatus::ChunkReceived, bytes_read, last_sequence, i, "Partes do arquivo obtidas com sucesso!"};
             }
         }
     }
@@ -345,7 +346,7 @@ NetworkSendResponse CommandDispatcher::startFileUpload(const std::string& remote
     return sender.sendAndWaitResponse(start_request);
 }
 
-NetworkSendResponse CommandDispatcher::uploadFileBlock(const std::vector<char>& block) {
+NetworkSendResponse CommandDispatcher::uploadFileBlock(const std::vector<char>& block, TransferProgress& progress) {
     std::size_t offset = 0;
     while (offset < block.size()) {
         // Cada pacote DATA transporta no máximo 117 bytes
@@ -366,6 +367,7 @@ NetworkSendResponse CommandDispatcher::uploadFileBlock(const std::vector<char>& 
         }
 
         offset += count;
+        progress.addTransferedBytes(count);
     }
 
     return {NetworkSendStatus::Acknowledged, block.size(), "Bloco enviado com sucesso."};

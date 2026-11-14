@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "common/infra/file/file_repository.hpp"
+#include "common/infra/transfer_progress.hpp"
 #include "common/infra/timeout/timeout_service.hpp"
 
 namespace {
@@ -95,13 +96,14 @@ std::optional<Packet> CommandService::handleGET(const Packet& packet) {
 
     // Enviar os dados do file_data, mas sem o file_data crescer mt na memória
     std::size_t offset = 0;
+    TransferProgress progress(file_size);
     bool data_send_result;
     while (offset < file_size) {
         // Se não leu dados antes do fim esperado, interrompe a transferência
         if (file_data.empty()) return std::nullopt;
 
         // Enviar os dados do arquivo na memória de agora nesse sendData
-        data_send_result = sendData(file_data.data(), file_data.size(), sequence);
+        data_send_result = sendData(file_data.data(), file_data.size(), sequence, &progress);
         if (!data_send_result) {
             return std::nullopt;
         }
@@ -233,6 +235,7 @@ bool CommandService::receivePutData(const std::string& file_path, const Address&
     std::vector<std::byte> write_buffer;
     write_buffer.reserve(PUT_WRITE_BATCH_BYTES);
     std::size_t write_offset = 0;
+    TransferProgress progress(expected_size);
     std::size_t total_received = 0;
 
     while (true) {
@@ -263,6 +266,7 @@ bool CommandService::receivePutData(const std::string& file_path, const Address&
             const auto& payload = pkt->getData();
             write_buffer.insert(write_buffer.end(), payload.data(), payload.data() + pkt->getSize());
             total_received += pkt->getSize();
+            progress.addTransferedBytes(pkt->getSize());
 
             // Descarrega no disco quando atingir o tamanho do lote
             if (write_buffer.size() >= PUT_WRITE_BATCH_BYTES) {
@@ -297,7 +301,7 @@ bool CommandService::receivePutData(const std::string& file_path, const Address&
     }
 }
 
-bool CommandService::sendData(const char* content, std::size_t size, Sequence& sequence) {
+bool CommandService::sendData(const char* content, std::size_t size, Sequence& sequence, TransferProgress* progress) {
     // Guarda onde paramos no conteúdo, pra saber de onde começar o próximo pedaço
     std::size_t offset = 0;
     do {
@@ -313,6 +317,7 @@ bool CommandService::sendData(const char* content, std::size_t size, Sequence& s
         const auto data_packet = factory.criarDATA(sequence, static_cast<Size>(count), data);
         if (sender.sendAndWaitResponse(data_packet).status != NetworkSendStatus::Acknowledged)
             return false;
+        if (progress) progress->addTransferedBytes(count);
         // Anda o tanto que enviou pra pegar o próximo pedaço
         offset += count;
         sequence = nextSequence(sequence);

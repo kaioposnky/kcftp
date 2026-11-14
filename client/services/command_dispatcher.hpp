@@ -10,6 +10,8 @@
 #include "common/protocol/packet_factory.hpp"
 
 namespace kcftp {
+class TransferProgress;
+
 
 struct ListDirectoryResult {
     NetworkSendStatus status;
@@ -28,6 +30,7 @@ struct DownloadChunkResult {
     NetworkSendStatus status;
     std::size_t bytes_read;
     Sequence last_sequence;
+    std::size_t packets_read;
     std::string message;
 };
 
@@ -53,7 +56,7 @@ class CommandDispatcher {
     //inicia o PUT enviando o comando e o tamanho do arquivo (aguarda OK de ambos)
     NetworkSendResponse startFileUpload(const std::string& remote_filename, std::size_t file_size);
     //fatia um bloco de bytes em pacotes DATA (até 117 bytes) e aguarda ACK de cada um
-    NetworkSendResponse uploadFileBlock(const std::vector<char>& block);
+    NetworkSendResponse uploadFileBlock(const std::vector<char>& block, TransferProgress& progress);
     //encerra o PUT enviando END_TRANSMISSION e aguardando o ACK final =========== arrumar
     NetworkSendResponse finishFileUpload();
 

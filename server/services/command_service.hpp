@@ -9,6 +9,8 @@
 #include "common/protocol/packet_factory.hpp"
 
 namespace kcftp {
+class TransferProgress;
+
 
 class CommandService {
    public:
@@ -46,7 +48,7 @@ class CommandService {
      * Retorna true se todos os DATA forem confirmados; false se algum
      * envio não receber ACK, interrompendo o envio dos dados restantes.
      */
-    bool sendData(const char* content, std::size_t size, Sequence& sequence);
+    bool sendData(const char* content, std::size_t size, Sequence& sequence, TransferProgress* progress = nullptr);
     Packet errorResponse(const Packet& request, const std::string& message);
 };
 

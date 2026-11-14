@@ -134,6 +134,7 @@ sequenceDiagram
 - Se o `END` não for confirmado, o servidor informa no terminal que não recebeu o ACK.
 - O servidor lê blocos de até 5 MiB e os divide em pacotes `DATA` de até 117 bytes, sem enviar `END` entre blocos. Arquivo vazio envia `START` e `END` sem `DATA`.
 - O `START` contém o tamanho do arquivo em bytes como texto decimal; arquivo vazio envia `0`. A sequência começa no pedido, avança após `START` e cada `DATA` e é usada no `END`.
+- No GET e no PUT, cliente e servidor mostram progresso a cada 1.000 pacotes DATA e ao completar os dados. No GET do cliente, a atualização ocorre após gravar o lote; pacotes repetidos não entram na contagem. O `END` ainda precisa ser confirmado.
 - Cliente e servidor usam timeout de 8 segundos. Em teste com interfaces virtuais, um GET retomou após a interface ficar desativada por 5 segundos; o arquivo recebido teve SHA-256 igual. Falhas temporárias de envio `ENETDOWN` e `ENOBUFS` são tentadas novamente dentro do prazo.
 - No teste físico, uma primeira tentativa terminou em timeout. Após ampliar a espera do cliente para cobrir as tentativas progressivas do servidor, o GET de 64 MiB concluiu após desativar a interface por 5 segundos, com SHA-256 igual.
 - Em outro teste físico, o cabo foi retirado durante o GET de 128 MiB e recolocado após aproximadamente 5 segundos; a transferência concluiu com SHA-256 igual.

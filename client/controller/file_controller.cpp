@@ -9,6 +9,7 @@
 
 #include "client/services/command_dispatcher.hpp"
 #include "common/infra/file/file_manager_service.hpp"
+#include "common/infra/transfer_progress.hpp"
 #include "common/infra/network/stop_and_wait_sender.hpp"
 #include "common/protocol/packet.hpp"
 
@@ -16,7 +17,7 @@ namespace kcftp {
 
 namespace {
 // Pacotes por chamada de download: equilibra escritas em disco e perda de progresso
-constexpr std::size_t DOWNLOAD_CHUNK_PACKETS = 100;
+constexpr std::size_t DOWNLOAD_CHUNK_PACKETS = 50;
 // tamanho maximo lido do disco por vez no upload(aloco 5 mb e itero nele)
 constexpr std::size_t UPLOAD_BLOCK_SIZE = 5 * 1024 * 1024;
 }  // namespace
@@ -169,6 +170,7 @@ void FileController::handle_get(const std::string& filename) {
     std::cout << start_result.message << '\n';
 
     // Variáveis para escrita do arquivo
+    TransferProgress progress(file_size);
     size_t file_write_offset = 0;
 
     // Iniciar recepção dos dados do arquivo de fato
@@ -199,6 +201,7 @@ void FileController::handle_get(const std::string& filename) {
             files.write_file_batch(file_path, file_write_offset, buffer);
             file_write_offset += buffer.size();  // Somar offset do que foi lido
             buffer.clear();                      // Limpar o buffer para novos dados
+            progress.addTransferedBytesBatch(data_result.bytes_read, data_result.packets_read);
         }
         if (data_result.status == NetworkSendStatus::Completed) {
             break;
@@ -241,6 +244,7 @@ void FileController::handle_put(const std::string& filename) {
 
     // 3. Lê o arquivo em blocos de até 5 MiB e envia fatiado em pacotes DATA
     // Se file_size == 0, pula direto para o END_TRANSMISSION
+    TransferProgress progress(file_size);
     std::size_t offset = 0;
     while (offset < file_size) {
         const std::size_t batch_end = std::min<std::size_t>(file_size, offset + UPLOAD_BLOCK_SIZE);
@@ -257,7 +261,7 @@ void FileController::handle_put(const std::string& filename) {
             return;
         }
 
-        const auto block_response = dispatcher.uploadFileBlock(block);
+        const auto block_response = dispatcher.uploadFileBlock(block, progress);
         if (block_response.status != NetworkSendStatus::Acknowledged) {
             std::cerr << "Falha durante o envio do arquivo: " << block_response.message << '\n';
             return;
