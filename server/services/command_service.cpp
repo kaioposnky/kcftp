@@ -1,15 +1,22 @@
 #include "server/services/command_service.hpp"
 
 #include <algorithm>
+#include <chrono>  //truncar arquivo existente com FileRepository::create e controlar o tempo de espera
 #include <exception>
 #include <iostream>
 #include <vector>
 
+#include "common/infra/file/file_repository.hpp"
+#include "common/infra/timeout/timeout_service.hpp"
+
 namespace {
 
-    constexpr std::size_t GET_FILE_BLOCK_SIZE = 5 * 1024 * 1024;
+constexpr std::size_t GET_FILE_BLOCK_SIZE = 5 * 1024 * 1024;
 
-}
+// Grava no disco a cada 100 pacotes (~11,7 KB), evitando escritas byte a byte
+constexpr std::size_t PUT_WRITE_BATCH_BYTES = 100 * kcftp::Packet::DATA_MAX;
+
+}  // namespace
 
 namespace kcftp {
 
@@ -24,6 +31,8 @@ std::optional<Packet> CommandService::processPacket(const Packet& packet) {
             return handleLS(packet);
         case PacketType::GET:
             return handleGET(packet);
+        case PacketType::PUT:
+            return handlePUT(packet);
         default:
             return std::nullopt;
     }
@@ -44,7 +53,7 @@ std::optional<Packet> CommandService::handleCd(const Packet& packet) {
 }
 
 std::optional<Packet> CommandService::handleLS(const Packet& packet) {
-    std::string listing; // Variável que salva o output inteiro da lista de arquivos
+    std::string listing;  // Variável que salva o output inteiro da lista de arquivos
     try {
         listing = files.get_current_dir_files();
     } catch (const std::exception& ex) {
@@ -60,9 +69,9 @@ std::optional<Packet> CommandService::handleLS(const Packet& packet) {
 
 std::optional<Packet> CommandService::handleGET(const Packet& packet) {
     const std::string filename(reinterpret_cast<const char*>(packet.getData().data()), packet.getSize());
-    std::string file_path; // caminho do arquivo
-    std::size_t file_size; // tamanho do arquivo total
-    std::vector<char> file_data; // bytes do arquivo (vai até 5MB)
+    std::string file_path;        // caminho do arquivo
+    std::size_t file_size;        // tamanho do arquivo total
+    std::vector<char> file_data;  // bytes do arquivo (vai até 5MB)
     try {
         file_path = files.resolve_file_path(filename);
         file_size = files.get_file_size(file_path);
@@ -93,7 +102,7 @@ std::optional<Packet> CommandService::handleGET(const Packet& packet) {
 
         // Enviar os dados do arquivo na memória de agora nesse sendData
         data_send_result = sendData(file_data.data(), file_data.size(), sequence);
-        if (!data_send_result){
+        if (!data_send_result) {
             return std::nullopt;
         }
 
@@ -107,12 +116,11 @@ std::optional<Packet> CommandService::handleGET(const Packet& packet) {
             }
             try {
                 file_data = files.read_file_batch(file_path, offset,
-                    offset + std::min<std::size_t>(GET_FILE_BLOCK_SIZE, file_size - offset));
+                                                  offset + std::min<std::size_t>(GET_FILE_BLOCK_SIZE, file_size - offset));
             } catch (const std::exception&) {
                 return std::nullopt;
             }
         }
-
     }
 
     // Um arquivo vazio chega aqui sem enviar DATA
@@ -122,6 +130,171 @@ std::optional<Packet> CommandService::handleGET(const Packet& packet) {
         return std::nullopt;
     }
     return std::nullopt;
+}
+
+std::optional<Packet> CommandService::waitClientPacket(const Address& client_mac) {
+    // Cobre até 3 tentativas de retransmissão do cliente
+    TimeoutService timeout{std::chrono::milliseconds(network.getTimeoutMs() * 3)};
+    while (!timeout.expired()) {
+        const auto remaining = timeout.remainingMilliseconds();
+        if (remaining == 0) break;
+
+        const auto received = network.receivePacket(remaining);
+        if (received.status == PacketIoStatus::Timeout ||
+            received.status == PacketIoStatus::SocketError ||
+            received.status == PacketIoStatus::SocketClosed) {
+            return std::nullopt;
+        }
+        // Pacote corrompido: ignora e espera a retransmissão do cliente
+        if (received.status != PacketIoStatus::Ok || !received.packet) {
+            continue;
+        }
+
+        // Aceita apenas pacotes vindos do cliente conectado nesta sessão
+        if (received.packet->getAddresses().sender_address == client_mac) {
+            return received.packet;
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<Packet> CommandService::handlePUT(const Packet& packet) {
+    if (packet.getSize() == 0) {
+        return errorResponse(packet, "PUT sem nome de arquivo.");
+    }
+
+    const std::string filename(reinterpret_cast<const char*>(packet.getData().data()), packet.getSize());
+    std::string file_path;
+    try {
+        // Garante que o destino fica dentro de ~/kcftp e cria o arquivo vazio
+        file_path = files.resolve_output_path(filename);
+        FileRepository::create(file_path, true);
+    } catch (const std::exception& ex) {
+        return errorResponse(packet, ex.what());
+    }
+
+    const Sequence put_seq = packet.getSequence();
+    const Address client_mac = packet.getAddresses().sender_address;
+
+    // Confirma o comando PUT com OK na mesma sequência do pedido
+    if (network.sendPacket(factory.criarOK(put_seq)) != PacketIoStatus::Ok) {
+        return std::nullopt;
+    }
+
+    // Aguarda o START_TRANSMISSION com o tamanho total do arquivo
+    const Sequence start_seq = nextSequence(put_seq);
+    std::size_t expected_size = 0;
+
+    while (true) {
+        const auto next_pkt = waitClientPacket(client_mac);
+        if (!next_pkt) {
+            std::cerr << "[PUT] Timeout aguardando START_TRANSMISSION" << std::endl;
+            return std::nullopt;
+        }
+
+        // Se o primeiro OK se perdeu, o cliente reenvia PUT: confirmamos novamente
+        if (next_pkt->getType() == PacketType::PUT && next_pkt->getSequence() == put_seq) {
+            network.sendPacket(factory.criarOK(put_seq));
+            continue;
+        }
+
+        if (next_pkt->getSequence() != start_seq ||
+            next_pkt->getType() != PacketType::START_TRANSMISSION) {
+            continue;
+        }
+
+        try {
+            const std::string size_text(
+                reinterpret_cast<const char*>(next_pkt->getData().data()),
+                next_pkt->getSize());
+            expected_size = std::stoull(size_text);
+        } catch (const std::exception&) {
+            return errorResponse(*next_pkt, "Tamanho inválido no START do PUT.");
+        }
+
+        // Confirma o START_TRANSMISSION com OK para liberar os pacotes DATA
+        if (network.sendPacket(factory.criarOK(start_seq)) != PacketIoStatus::Ok) {
+            return std::nullopt;
+        }
+        break;
+    }
+
+    if (!receivePutData(file_path, client_mac, start_seq, expected_size)) {
+        std::cerr << "[PUT] Transferência interrompida antes da conclusão" << std::endl;
+    }
+    return std::nullopt;
+}
+
+bool CommandService::receivePutData(const std::string& file_path, const Address& client_mac,
+                                    Sequence start_sequence, std::size_t expected_size) {
+    Sequence last_accepted_seq = start_sequence;
+    PacketType last_accepted_type = PacketType::START_TRANSMISSION;
+
+    std::vector<std::byte> write_buffer;
+    write_buffer.reserve(PUT_WRITE_BATCH_BYTES);
+    std::size_t write_offset = 0;
+    std::size_t total_received = 0;
+
+    while (true) {
+        const auto pkt = waitClientPacket(client_mac);
+        if (!pkt) return false;
+
+        // Pacote duplicado (o OK ou ACK anterior se perdeu): reconfirma sem regravar
+        if (pkt->getSequence() == last_accepted_seq && pkt->getType() == last_accepted_type) {
+            const Packet reply = (last_accepted_type == PacketType::START_TRANSMISSION)
+                                     ? factory.criarOK(last_accepted_seq)
+                                     : factory.criarACK(last_accepted_seq);
+            if (network.sendPacket(reply) != PacketIoStatus::Ok) return false;
+            continue;
+        }
+
+        // Ignora pacotes fora da próxima sequência esperada
+        if (pkt->getSequence() != nextSequence(last_accepted_seq)) {
+            continue;
+        }
+
+        if (pkt->getType() == PacketType::DATA) {
+            if (network.sendPacket(factory.criarACK(pkt->getSequence())) != PacketIoStatus::Ok) {
+                return false;
+            }
+            last_accepted_seq = pkt->getSequence();
+            last_accepted_type = PacketType::DATA;
+
+            const auto& payload = pkt->getData();
+            write_buffer.insert(write_buffer.end(), payload.data(), payload.data() + pkt->getSize());
+            total_received += pkt->getSize();
+
+            // Descarrega no disco quando atingir o tamanho do lote
+            if (write_buffer.size() >= PUT_WRITE_BATCH_BYTES) {
+                try {
+                    files.write_file_batch(file_path, write_offset, write_buffer);
+                } catch (const std::exception&) {
+                    return false;
+                }
+                write_offset += write_buffer.size();
+                write_buffer.clear();
+            }
+            continue;
+        }
+
+        if (pkt->getType() == PacketType::END_TRANSMISSION) {
+            // Grava os bytes restantes que ainda estavam no buffer
+            if (!write_buffer.empty()) {
+                try {
+                    files.write_file_batch(file_path, write_offset, write_buffer);
+                } catch (const std::exception&) {
+                    return false;
+                }
+                write_offset += write_buffer.size();
+                write_buffer.clear();
+            }
+
+            if (network.sendPacket(factory.criarACK(pkt->getSequence())) != PacketIoStatus::Ok) {
+                return false;
+            }
+            return total_received == expected_size;
+        }
+    }
 }
 
 bool CommandService::sendData(const char* content, std::size_t size, Sequence& sequence) {
@@ -143,7 +316,7 @@ bool CommandService::sendData(const char* content, std::size_t size, Sequence& s
         // Anda o tanto que enviou pra pegar o próximo pedaço
         offset += count;
         sequence = nextSequence(sequence);
-    } while (offset < size); // conteúdo vazio ainda manda um DATA de tamanho 0
+    } while (offset < size);  // conteúdo vazio ainda manda um DATA de tamanho 0
 
     return true;
 }

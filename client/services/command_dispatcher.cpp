@@ -1,12 +1,16 @@
 #include "client/services/command_dispatcher.hpp"
-#include "common/infra/network/network_service.hpp"
-#include "common/infra/network/stop_and_wait_sender.hpp"
-#include "common/protocol/packet.hpp"
-#include "common/infra/timeout/timeout_service.hpp"
+
+#include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <exception>
 #include <optional>
 #include <string>
+
+#include "common/infra/network/network_service.hpp"
+#include "common/infra/network/stop_and_wait_sender.hpp"
+#include "common/infra/timeout/timeout_service.hpp"
+#include "common/protocol/packet.hpp"
 
 namespace kcftp {
 
@@ -76,13 +80,16 @@ PacketReceiveResult CommandDispatcher::waitAndRetransmitPacket(const Packet& req
     return {PacketIoStatus::Timeout, std::nullopt, 0};
 }
 
-PacketResult CommandDispatcher::handlePacket(const Addresses& addresses, const Packet& packet,
-                                               Sequence& last_sequence, PacketType& last_packet_type,
-                                               bool ack_end) {
+PacketResult CommandDispatcher::handleSendPacket(const Addresses& addresses, const Packet& packet,
+                                             Sequence& last_sequence, PacketType& last_packet_type,
+                                             bool ack_end) {
     // Se o ACK se perdeu, confirma o pacote anterior sem copiar os dados de novo
     if (packet.matchesExpected(addresses.receiver_address, addresses.sender_address, last_sequence) &&
         packet.getType() == last_packet_type) {
-        if (network.sendPacket(factory.criarACK(last_sequence)) != PacketIoStatus::Ok) {
+        const Packet response = last_packet_type == PacketType::START_TRANSMISSION
+                                    ? factory.criarOK(last_sequence)
+                                    : factory.criarACK(last_sequence);
+        if (network.sendPacket(response) != PacketIoStatus::Ok) {
             return PacketResult::SocketError;
         }
         return PacketResult::Ignored;
@@ -131,7 +138,7 @@ ListDirectoryResult CommandDispatcher::listDirectory() {
     return receiveData2(request, *result.packet);
 }
 
-DownloadStartResult CommandDispatcher::startFileDownload(const std::string& filename){
+DownloadStartResult CommandDispatcher::startFileDownload(const std::string& filename) {
     // validação do nome do arquivo
     if (filename.empty() || filename.size() > Packet::DATA_MAX) {
         return {NetworkSendStatus::ProtocolError, 0, 0, "O nome do arquivo deve ter entre 1 e 117 bytes!"};
@@ -145,39 +152,76 @@ DownloadStartResult CommandDispatcher::startFileDownload(const std::string& file
     const Packet& request = factory.criarGET(getSequence(), size, data);
     const auto& response = waitAndRetransmitPacket(request);
 
-    if (response.status == PacketIoStatus::Timeout){
+    if (response.status == PacketIoStatus::Timeout) {
         return {NetworkSendStatus::Timeout, 0, 0, "Tempo expirado ao obter START do GET!"};
     }
 
-    if (response.status != PacketIoStatus::Ok || !response.packet){
+    if (response.status != PacketIoStatus::Ok || !response.packet) {
         return {NetworkSendStatus::SocketError, 0, 0, "Falha ao receber resposta do GET!"};
     }
 
+    // valida que recebeu um start transmission de fato e não outra coisa e a sequência
+    if (response.packet->getType() == PacketType::ERROR &&
+        response.packet->getSequence() == request.getSequence()) {
+        const auto& error_data = response.packet->getData();
+        const std::string error_msg(reinterpret_cast<const char*>(error_data.data()),
+                                    response.packet->getSize());
+        return {NetworkSendStatus::RemoteError, 0, 0, error_msg};
+    }
+    if (response.packet->getType() != PacketType::START_TRANSMISSION ||
+        response.packet->getSequence() != request.getSequence()){
+        return {NetworkSendStatus::ProtocolError, 0, 0, "Falha ao obter START_TRANSMISSION!"};
+    }
+
     // Pega os bytes do dado do START que contém o tamanho do arquivo e transforma em size_t (magia)
-    const auto& start_data = response.packet->getData();
-    const size_t file_size = std::stoull(reinterpret_cast<const char*>(start_data.data()));
+    const auto& packet = *response.packet;
+    const auto& packet_data = packet.getData();
+
+    // converte em string para garantir o caractere '\0' no final do texto
+    const std::string formatted_text(
+        reinterpret_cast<const char*>(packet_data.data()), // char*
+        packet.getSize() // tamanho total da string que vai gerar a partir do data
+    );
+
+    // tamanho do arquivo final
+    size_t file_size;
+
+    try{
+        file_size = std::stoull(formatted_text);
+    } catch (const std::exception& e){
+        std::string error_msg = "Falha ao processar tamanho do arquivo: ";
+        error_msg += e.what();
+        return {NetworkSendStatus::ProtocolError, 0, 0, error_msg};
+    }
+
+    const Packet& ok = factory.criarOK(response.packet->getSequence());
+    const auto& ok_result = network.sendPacket(ok);
+
+    if (ok_result != PacketIoStatus::Ok) {
+        return {NetworkSendStatus::SocketError, 0, 0, "Falha ao enviar OK!"};
+    }
 
     // Retornamos o tamanho do arquivo e que conseguimos iniciar o download
     return {NetworkSendStatus::Started, file_size, request.getSequence(), "Download do arquivo iniciado com sucesso! Tamanho total: " + std::to_string(file_size)};
 }
 
-DownloadChunkResult CommandDispatcher::downloadFileChunk(std::vector<std::byte>& buffer, size_t read_amount, Sequence last_sequence) {
+DownloadChunkResult CommandDispatcher::downloadFileChunk(std::vector<std::byte>& buffer, size_t read_amount,
+                                                        Sequence last_sequence, PacketType& last_packet_type) {
     // Addresses da sessão vêm do AppState usado pela factory
     const Addresses addresses(state.get_remote_mac_address(), state.get_local_mac_address());
     size_t i = 0;
     size_t bytes_read = 0;
-    PacketType last_packet_type = PacketType::START_TRANSMISSION;
 
     // Loop para ler N pacotes de salvar no buffer
-    while(true){
+    while (true) {
         const auto response = waitServerPacket(addresses);
 
-        if (response.status == PacketIoStatus::Timeout){
+        if (response.status == PacketIoStatus::Timeout) {
             return {NetworkSendStatus::Timeout, bytes_read, last_sequence, "Tempo expirado ao obter dados!"};
         }
 
-        if (response.status == PacketIoStatus::InvalidPacket){
-            continue; // Pacote inválido, espera timeout do servidor
+        if (response.status == PacketIoStatus::InvalidPacket) {
+            continue;  // Pacote inválido, espera timeout do servidor
         }
 
         if (response.status != PacketIoStatus::Ok || !response.packet) {
@@ -187,7 +231,7 @@ DownloadChunkResult CommandDispatcher::downloadFileChunk(std::vector<std::byte>&
         // Teoricamente é o pacote que o servidor nos enviou,
         // aqui pode ser DATA ou END_TRANSMISSION apenas
         const Packet& packet = *response.packet;
-        const PacketResult result = handlePacket(addresses, packet, last_sequence, last_packet_type, true);
+        const PacketResult result = handleSendPacket(addresses, packet, last_sequence, last_packet_type, true);
 
         // Erro de socket ao confirmar, aborta
         if (result == PacketResult::SocketError) {
@@ -201,9 +245,6 @@ DownloadChunkResult CommandDispatcher::downloadFileChunk(std::vector<std::byte>&
         if (result == PacketResult::End) {
             return {NetworkSendStatus::Completed, bytes_read, last_sequence, "Todas as partes do arquivo obtidas com sucesso!"};
         }
-        if(i >= read_amount){
-            return {NetworkSendStatus::ChunkReceived, bytes_read, last_sequence, "Partes do arquivo obtidas com sucesso!"};
-        }
         // Se chegou novo dado, escreve no buffer
         if (result == PacketResult::Data) {
             // Escreve os dados do pacote no buffer (esse auto& foi mágico)
@@ -211,6 +252,10 @@ DownloadChunkResult CommandDispatcher::downloadFileChunk(std::vector<std::byte>&
             buffer.insert(buffer.end(), data.data(), data.data() + packet.getSize());
             bytes_read += packet.getSize();
             i++;
+            // verifica se chegou no fim do recebimento
+            if (i >= read_amount) {
+                return {NetworkSendStatus::ChunkReceived, bytes_read, last_sequence, "Partes do arquivo obtidas com sucesso!"};
+            }
         }
     }
 }
@@ -227,17 +272,16 @@ ListDirectoryResult CommandDispatcher::receiveData2(const Packet& request, const
     PacketType last_packet_type = PacketType::DATA;
 
     // Loop para receber os dados
-    while(true) {
-
+    while (true) {
         // Ler os dados retornados
         const auto response = waitServerPacket(request.getAddresses());
 
-        if (response.status == PacketIoStatus::Timeout){
+        if (response.status == PacketIoStatus::Timeout) {
             return {NetworkSendStatus::Timeout, "", "Tempo expirado ao obter dados!"};
         }
 
-        if (response.status == PacketIoStatus::InvalidPacket){
-            continue; // Pacote inválido, espera timeout do servidor
+        if (response.status == PacketIoStatus::InvalidPacket) {
+            continue;  // Pacote inválido, espera timeout do servidor
         }
 
         if (response.status != PacketIoStatus::Ok || !response.packet) {
@@ -246,7 +290,7 @@ ListDirectoryResult CommandDispatcher::receiveData2(const Packet& request, const
         // Teoricamente é o pacote que o servidor nos enviou,
         // aqui pode ser DATA ou END_TRANSMISSION apenas
         const Packet& packet = *response.packet;
-        const PacketResult result = handlePacket(request.getAddresses(), packet, last_sequence, last_packet_type, false);
+        const PacketResult result = handleSendPacket(request.getAddresses(), packet, last_sequence, last_packet_type, false);
 
         // Erro de socket ao confirmar, aborta
         if (result == PacketResult::SocketError) {
@@ -267,12 +311,74 @@ ListDirectoryResult CommandDispatcher::receiveData2(const Packet& request, const
             // Traduz os bytes do Data do pacote para string para colocar no conteúdo do ls
             content.append(reinterpret_cast<const char*>(packet.getData().data()), packet.getSize());
         }
+    }
 }
 
+NetworkSendResponse CommandDispatcher::startFileUpload(const std::string& remote_filename, std::size_t file_size) {
+    // O nome do arquivo precisa caber inteiro no Data do comando PUT (1 a 117 bytes)
+    if (remote_filename.empty() || remote_filename.size() > Packet::DATA_MAX) {
+        return {NetworkSendStatus::ProtocolError, 0, "O nome do arquivo deve ter entre 1 e 117 bytes!"};
+    }
+
+    // 1. Envia o comando PUT e espera OK (ou ERROR se o servidor recusar o caminho)
+    Data name_data{};
+    std::memcpy(name_data.data(), remote_filename.data(), remote_filename.size());
+    const Packet put_request = factory.criarPUT(
+        getSequence(), static_cast<Size>(remote_filename.size()), name_data);
+
+    const auto put_response = sender.sendAndWaitResponse(put_request);
+    if (put_response.status != NetworkSendStatus::Completed) {
+        return put_response;
+    }
+
+    // 2. Envia START_TRANSMISSION com o tamanho total em texto decimal e espera OK
+    const std::string size_text = std::to_string(file_size);
+    if (size_text.size() > Packet::DATA_MAX) {
+        return {NetworkSendStatus::ProtocolError, 0, "Tamanho de arquivo excede o limite do pacote."};
+    }
+
+    Data size_data{};
+    std::memcpy(size_data.data(), size_text.data(), size_text.size());
+    const Packet start_request = factory.criarSTART_TRANSMISSION(
+        getSequence(), static_cast<Size>(size_text.size()), size_data);
+
+    return sender.sendAndWaitResponse(start_request);
+}
+
+NetworkSendResponse CommandDispatcher::uploadFileBlock(const std::vector<char>& block) {
+    std::size_t offset = 0;
+    while (offset < block.size()) {
+        // Cada pacote DATA transporta no máximo 117 bytes
+        const std::size_t count = std::min<std::size_t>(Packet::DATA_MAX, block.size() - offset);
+
+        Data payload{};
+        for (std::size_t i = 0; i < count; ++i) {
+            payload[i] = static_cast<std::byte>(block[offset + i]);
+        }
+
+        // Envia o pedaço e bloqueia no para-e-espera até receber o ACK do servidor
+        const Packet data_packet = factory.criarDATA(
+            getSequence(), static_cast<Size>(count), payload);
+        const auto data_response = sender.sendAndWaitResponse(data_packet);
+
+        if (data_response.status != NetworkSendStatus::Acknowledged) {
+            return data_response;
+        }
+
+        offset += count;
+    }
+
+    return {NetworkSendStatus::Acknowledged, block.size(), "Bloco enviado com sucesso."};
+}
+
+NetworkSendResponse CommandDispatcher::finishFileUpload() {
+    // Envia END_TRANSMISSION e exige o ACK obrigatório de encerramento
+    const Packet end_request = factory.criarEND_TRANSMISSION(getSequence());
+    return sender.sendAndWaitResponse(end_request);
+}
 
 Sequence CommandDispatcher::getSequence() {
     return sequence.take();
 }
 
-}  // namespace kcftp
 }  // namespace kcftp

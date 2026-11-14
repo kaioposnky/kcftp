@@ -29,7 +29,7 @@ int main(int argc, char* argv[]) {
 
         kcftp::AppState state;
         state.set_local_mac_address(card->getMacAddress());
-        kcftp::RawSocket socket(interface_name);
+        kcftp::RawSocket socket(interface_name, 8000);
         kcftp::PacketCodec codec;
         kcftp::PacketFactory factory(state);
         kcftp::SyncService sync(state, factory);

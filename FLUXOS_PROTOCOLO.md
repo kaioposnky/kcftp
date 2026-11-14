@@ -113,7 +113,7 @@ sequenceDiagram
 - Se `END` se perder, o cliente encerra por timeout; o servidor não retransmite nem aguarda ACK do `END`.
 - **TODO:** adequar o `LS` à regra base: incluir `START`/`OK` e confirmar o `END` com `ACK`; o comportamento implementado acima permanece em vigor até a alteração.
 
-## GET remoto — servidor implementado; cliente pendente
+## GET remoto — fluxo implementado; tratamento de falhas em andamento
 
 ```mermaid
 sequenceDiagram
@@ -130,10 +130,15 @@ sequenceDiagram
     C->>S: ACK obrigatório
 ```
 
-- O servidor aguarda `OK` após `START` e `ACK` após cada `DATA` e após `END`; o cliente ainda não implementa esse fluxo.
+- O servidor aguarda `OK` após `START` e `ACK` após cada `DATA` e após `END`. Durante a recepção, o cliente confirma novamente `START` repetido com `OK` e `DATA` repetido com `ACK`, inclusive entre lotes, sem duplicar os dados.
 - Se o `END` não for confirmado, o servidor informa no terminal que não recebeu o ACK.
 - O servidor lê blocos de até 5 MiB e os divide em pacotes `DATA` de até 117 bytes, sem enviar `END` entre blocos. Arquivo vazio envia `START` e `END` sem `DATA`.
 - O `START` contém o tamanho do arquivo em bytes como texto decimal; arquivo vazio envia `0`. A sequência começa no pedido, avança após `START` e cada `DATA` e é usada no `END`.
+- Cliente e servidor usam timeout de 8 segundos. Em teste com interfaces virtuais, um GET retomou após a interface ficar desativada por 5 segundos; o arquivo recebido teve SHA-256 igual. Falhas temporárias de envio `ENETDOWN` e `ENOBUFS` são tentadas novamente dentro do prazo.
+- No teste físico, uma primeira tentativa terminou em timeout. Após ampliar a espera do cliente para cobrir as tentativas progressivas do servidor, o GET de 64 MiB concluiu após desativar a interface por 5 segundos, com SHA-256 igual.
+- Em outro teste físico, o cabo foi retirado durante o GET de 128 MiB e recolocado após aproximadamente 5 segundos; a transferência concluiu com SHA-256 igual.
+- Esses dois testes físicos usaram uma espera de 56 segundos no cliente; após removê-la, a espera voltou a 24 segundos e a retomada nessa configuração ainda precisa ser testada.
+- Após o retorno ao terminal, a retransmissão de `END` por perda do ACK final ainda não é tratada.
 - A confirmação obrigatória do `END` faz parte da regra base; a adequação do `LS` ainda está pendente.
 
 ## PUT remoto — não concluído

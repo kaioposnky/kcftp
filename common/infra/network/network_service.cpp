@@ -39,6 +39,13 @@ PacketIoStatus NetworkService::sendPacket(const Packet& packet) {
     while (true) {
         const auto sent = socket.sendFrame(buffer, size);
         if (sent.status == SocketStatus::Ok && sent.size == size) return PacketIoStatus::Ok;
+        // interface de rede está desconectada, espera ficar disponível novamente
+        // caso para quando cabo for desconectado aguardar a reconexão
+        if (sent.status == SocketStatus::Retry) {
+            if (timeout.expired()) return PacketIoStatus::Timeout;
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            continue;
+        }
         if (!socket.is_open()) {
             if (!recoverSocket()) return PacketIoStatus::SocketClosed;
             continue;
@@ -57,6 +64,10 @@ PacketReceiveResult NetworkService::receivePacket(std::uint32_t timeout_ms) {
     while (!timeout.expired()) {
         const auto received = socket.recvFrame(
             buffer, sizeof(buffer), timeout.remainingMilliseconds());
+        if (received.status == SocketStatus::Retry) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            continue;
+        }
         if (received.status == SocketStatus::Error && !socket.is_open()) {
             if (!recoverSocket()) return {PacketIoStatus::SocketClosed, std::nullopt, 0};
             continue;

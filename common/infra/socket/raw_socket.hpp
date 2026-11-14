@@ -18,7 +18,12 @@
 
 namespace kcftp{
 
-enum class SocketStatus { Ok, Timeout, Error };
+enum class SocketStatus {
+    Ok,      // Envio ou recebimento do frame deu certo
+    Timeout, // Tempo de espera do recebimento acabou sem chegar frame
+    Error,   // Erro no socket que não dá para repetir nessa chamada
+    Retry    // Interface ou fila indisponível por enquanto, pode tentar de novo
+};
 struct SocketSendResponse { SocketStatus status; std::size_t size; };
 struct SocketRecvResponse { SocketStatus status; std::size_t size; Address sender; };
 
@@ -32,7 +37,7 @@ class RawSocket {
         // erros que impedem o socket de prosseguir (precisa tratar eles)
         static bool is_fatal_socket_error(int error_code) {
             return error_code == EBADF || error_code == ENOTSOCK ||
-                   error_code == ENOTCONN || error_code == ENETDOWN || error_code == ENODEV;
+                   error_code == ENOTCONN || error_code == ENODEV;
         }
     public:
         /**
@@ -45,7 +50,8 @@ class RawSocket {
         * @param timeout_ms_ Quanto tempo o recv espera, em milissegundos (padrão 40000)
         * @throws std::runtime_error se o bind der errado
         */
-        RawSocket(std::string& network_card_name, std::uint32_t timeout_ms_ = 40000){
+       //MUDEI O TIMEOUT KAIO, 40s ME QUEBROU INTEIRO
+        RawSocket(std::string& network_card_name, std::uint32_t timeout_ms_ = 500){
             interface_name = network_card_name;
             open(interface_name);
             timeout_ms = timeout_ms_;
@@ -127,6 +133,8 @@ class RawSocket {
         SocketSendResponse sendFrame(const std::byte* framebuf, std::size_t size){
             ssize_t response_size = ::send(socket, framebuf, size, 0); // flag 0, por enquanto não precisa de nenhuma
             if (response_size == -1){
+                // ENETDOWN quer dizer que a interface está DOWN
+                if (errno == ENETDOWN || errno == ENOBUFS) return {SocketStatus::Retry, 0};
                 if (is_fatal_socket_error(errno)) socket_open = false;
                 return {SocketStatus::Error, 0};
             }
@@ -164,6 +172,8 @@ class RawSocket {
             } while (response_size == -1 && errno == EINTR);
             // -1 pode ser timeout ou erro de verdade, então olha o errno
             if (response_size == -1){
+                // ENETDOWN quer dizer que a interface está DOWN
+                if (errno == ENETDOWN) return {SocketStatus::Retry, 0, {}};
                 if (errno == EAGAIN || errno == EWOULDBLOCK){
                     return {SocketStatus::Timeout, 0, {}};
                 }
