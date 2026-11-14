@@ -47,7 +47,8 @@ class CommandDispatcher {
     // Inicia GET que baixa um arquivo do servidor
     DownloadStartResult startFileDownload(const std::string& filename);
     // Baixa os arquivos do servidor pelo GET iniciado
-    DownloadChunkResult downloadFileChunk(std::vector<std::byte>& buffer, size_t read_amount, Sequence last_sequence);
+    DownloadChunkResult downloadFileChunk(std::vector<std::byte>& buffer, size_t read_amount,
+                                          Sequence last_sequence, PacketType& last_packet_type);
 
     //inicia o PUT enviando o comando e o tamanho do arquivo (aguarda OK de ambos)
     NetworkSendResponse startFileUpload(const std::string& remote_filename, std::size_t file_size);
@@ -80,7 +81,7 @@ class CommandDispatcher {
     // Envia o pedido e reenvia se a resposta não vier ou vier inválida
     PacketReceiveResult waitAndRetransmitPacket(const Packet& request);
     // Valida e confirma um pacote recebido do servidor
-    PacketResult handlePacket(const Addresses& addresses, const Packet& packet,
+    PacketResult handleSendPacket(const Addresses& addresses, const Packet& packet,
                               Sequence& last_sequence, PacketType& last_packet_type,
                               bool ack_end);
     ListDirectoryResult receiveData2(const Packet& request, const Packet& start);

@@ -80,13 +80,16 @@ PacketReceiveResult CommandDispatcher::waitAndRetransmitPacket(const Packet& req
     return {PacketIoStatus::Timeout, std::nullopt, 0};
 }
 
-PacketResult CommandDispatcher::handlePacket(const Addresses& addresses, const Packet& packet,
+PacketResult CommandDispatcher::handleSendPacket(const Addresses& addresses, const Packet& packet,
                                              Sequence& last_sequence, PacketType& last_packet_type,
                                              bool ack_end) {
     // Se o ACK se perdeu, confirma o pacote anterior sem copiar os dados de novo
     if (packet.matchesExpected(addresses.receiver_address, addresses.sender_address, last_sequence) &&
         packet.getType() == last_packet_type) {
-        if (network.sendPacket(factory.criarACK(last_sequence)) != PacketIoStatus::Ok) {
+        const Packet response = last_packet_type == PacketType::START_TRANSMISSION
+                                    ? factory.criarOK(last_sequence)
+                                    : factory.criarACK(last_sequence);
+        if (network.sendPacket(response) != PacketIoStatus::Ok) {
             return PacketResult::SocketError;
         }
         return PacketResult::Ignored;
@@ -202,12 +205,12 @@ DownloadStartResult CommandDispatcher::startFileDownload(const std::string& file
     return {NetworkSendStatus::Started, file_size, request.getSequence(), "Download do arquivo iniciado com sucesso! Tamanho total: " + std::to_string(file_size)};
 }
 
-DownloadChunkResult CommandDispatcher::downloadFileChunk(std::vector<std::byte>& buffer, size_t read_amount, Sequence last_sequence) {
+DownloadChunkResult CommandDispatcher::downloadFileChunk(std::vector<std::byte>& buffer, size_t read_amount,
+                                                        Sequence last_sequence, PacketType& last_packet_type) {
     // Addresses da sessão vêm do AppState usado pela factory
     const Addresses addresses(state.get_remote_mac_address(), state.get_local_mac_address());
     size_t i = 0;
     size_t bytes_read = 0;
-    PacketType last_packet_type = PacketType::START_TRANSMISSION;
 
     // Loop para ler N pacotes de salvar no buffer
     while (true) {
@@ -228,7 +231,7 @@ DownloadChunkResult CommandDispatcher::downloadFileChunk(std::vector<std::byte>&
         // Teoricamente é o pacote que o servidor nos enviou,
         // aqui pode ser DATA ou END_TRANSMISSION apenas
         const Packet& packet = *response.packet;
-        const PacketResult result = handlePacket(addresses, packet, last_sequence, last_packet_type, true);
+        const PacketResult result = handleSendPacket(addresses, packet, last_sequence, last_packet_type, true);
 
         // Erro de socket ao confirmar, aborta
         if (result == PacketResult::SocketError) {
@@ -287,7 +290,7 @@ ListDirectoryResult CommandDispatcher::receiveData2(const Packet& request, const
         // Teoricamente é o pacote que o servidor nos enviou,
         // aqui pode ser DATA ou END_TRANSMISSION apenas
         const Packet& packet = *response.packet;
-        const PacketResult result = handlePacket(request.getAddresses(), packet, last_sequence, last_packet_type, false);
+        const PacketResult result = handleSendPacket(request.getAddresses(), packet, last_sequence, last_packet_type, false);
 
         // Erro de socket ao confirmar, aborta
         if (result == PacketResult::SocketError) {

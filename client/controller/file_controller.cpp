@@ -165,6 +165,7 @@ void FileController::handle_get(const std::string& filename) {
     // Nesse ponto é garantido que enviamos get, recebemos start e demos ack
     const size_t file_size = start_result.file_size;
     Sequence last_sequence = start_result.last_sequence;
+    PacketType last_packet_type = PacketType::START_TRANSMISSION;
     std::cout << start_result.message << '\n';
 
     // Variáveis para escrita do arquivo
@@ -178,7 +179,7 @@ void FileController::handle_get(const std::string& filename) {
     // Número de vezes para rodar o download de chunk de arquivos
     while (true) {
         // Faz as requisições e salva os dados do arquivo a ser baixado no buffer
-        const auto data_result = dispatcher.downloadFileChunk(buffer, DOWNLOAD_CHUNK_PACKETS, last_sequence);
+        const auto data_result = dispatcher.downloadFileChunk(buffer, DOWNLOAD_CHUNK_PACKETS, last_sequence, last_packet_type);
         if (data_result.status == NetworkSendStatus::Timeout) {
             std::cerr << "Tentativa de download de arquivo remoto resultou em timeout.\n";
             return;
