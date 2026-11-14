@@ -58,6 +58,9 @@ class FileManagerService {
         // sem exigir que o arquivo exista (serve para destino de escrita).
         std::string resolve_output_path(const std::string& path) const;
 
+        // Cria arquivo vazio ou substitui o conteúdo existente.
+        void create_file(const std::string& path);
+
         // Retorna o tamanho em bytes de um arquivo existente.
         std::size_t get_file_size(const std::string& path) const;
 

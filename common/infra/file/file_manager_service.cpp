@@ -102,6 +102,10 @@ std::string FileManagerService::resolve_file_path(const std::string& path) const
     return resolved;
 }
 
+void FileManagerService::create_file(const std::string& path) {
+    FileRepository::create(path, true);
+}
+
 
 // GET
 std::size_t FileManagerService::get_file_size(const std::string& path) const {

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <exception>
 #include <optional>
 #include <string>
 
@@ -156,9 +157,46 @@ DownloadStartResult CommandDispatcher::startFileDownload(const std::string& file
         return {NetworkSendStatus::SocketError, 0, 0, "Falha ao receber resposta do GET!"};
     }
 
+    // valida que recebeu um start transmission de fato e não outra coisa e a sequência
+    if (response.packet->getType() == PacketType::ERROR &&
+        response.packet->getSequence() == request.getSequence()) {
+        const auto& error_data = response.packet->getData();
+        const std::string error_msg(reinterpret_cast<const char*>(error_data.data()),
+                                    response.packet->getSize());
+        return {NetworkSendStatus::RemoteError, 0, 0, error_msg};
+    }
+    if (response.packet->getType() != PacketType::START_TRANSMISSION ||
+        response.packet->getSequence() != request.getSequence()){
+        return {NetworkSendStatus::ProtocolError, 0, 0, "Falha ao obter START_TRANSMISSION!"};
+    }
+
     // Pega os bytes do dado do START que contém o tamanho do arquivo e transforma em size_t (magia)
-    const auto& start_data = response.packet->getData();
-    const size_t file_size = std::stoull(reinterpret_cast<const char*>(start_data.data()));
+    const auto& packet = *response.packet;
+    const auto& packet_data = packet.getData();
+
+    // converte em string para garantir o caractere '\0' no final do texto
+    const std::string formatted_text(
+        reinterpret_cast<const char*>(packet_data.data()), // char*
+        packet.getSize() // tamanho total da string que vai gerar a partir do data
+    );
+
+    // tamanho do arquivo final
+    size_t file_size;
+
+    try{
+        file_size = std::stoull(formatted_text);
+    } catch (const std::exception& e){
+        std::string error_msg = "Falha ao processar tamanho do arquivo: ";
+        error_msg += e.what();
+        return {NetworkSendStatus::ProtocolError, 0, 0, error_msg};
+    }
+
+    const Packet& ok = factory.criarOK(response.packet->getSequence());
+    const auto& ok_result = network.sendPacket(ok);
+
+    if (ok_result != PacketIoStatus::Ok) {
+        return {NetworkSendStatus::SocketError, 0, 0, "Falha ao enviar OK!"};
+    }
 
     // Retornamos o tamanho do arquivo e que conseguimos iniciar o download
     return {NetworkSendStatus::Started, file_size, request.getSequence(), "Download do arquivo iniciado com sucesso! Tamanho total: " + std::to_string(file_size)};
@@ -204,9 +242,6 @@ DownloadChunkResult CommandDispatcher::downloadFileChunk(std::vector<std::byte>&
         if (result == PacketResult::End) {
             return {NetworkSendStatus::Completed, bytes_read, last_sequence, "Todas as partes do arquivo obtidas com sucesso!"};
         }
-        if (i >= read_amount) {
-            return {NetworkSendStatus::ChunkReceived, bytes_read, last_sequence, "Partes do arquivo obtidas com sucesso!"};
-        }
         // Se chegou novo dado, escreve no buffer
         if (result == PacketResult::Data) {
             // Escreve os dados do pacote no buffer (esse auto& foi mágico)
@@ -214,6 +249,10 @@ DownloadChunkResult CommandDispatcher::downloadFileChunk(std::vector<std::byte>&
             buffer.insert(buffer.end(), data.data(), data.data() + packet.getSize());
             bytes_read += packet.getSize();
             i++;
+            // verifica se chegou no fim do recebimento
+            if (i >= read_amount) {
+                return {NetworkSendStatus::ChunkReceived, bytes_read, last_sequence, "Partes do arquivo obtidas com sucesso!"};
+            }
         }
     }
 }

@@ -155,6 +155,13 @@ void FileController::handle_get(const std::string& filename) {
         return;
     }
 
+    try {
+        files.create_file(file_path);
+    } catch (const std::exception& error) {
+        std::cerr << "Falha ao criar arquivo local: " << error.what() << '\n';
+        return;
+    }
+
     // Nesse ponto é garantido que enviamos get, recebemos start e demos ack
     const size_t file_size = start_result.file_size;
     Sequence last_sequence = start_result.last_sequence;
@@ -169,8 +176,7 @@ void FileController::handle_get(const std::string& filename) {
     buffer.reserve(buffer_size);
 
     // Número de vezes para rodar o download de chunk de arquivos
-    const size_t iterations = std::ceil(file_size / buffer_size);
-    for (size_t i = 0; i < iterations; i++) {
+    while (true) {
         // Faz as requisições e salva os dados do arquivo a ser baixado no buffer
         const auto data_result = dispatcher.downloadFileChunk(buffer, DOWNLOAD_CHUNK_PACKETS, last_sequence);
         if (data_result.status == NetworkSendStatus::Timeout) {
@@ -196,6 +202,11 @@ void FileController::handle_get(const std::string& filename) {
         if (data_result.status == NetworkSendStatus::Completed) {
             break;
         }
+    }
+
+    if( file_size != file_write_offset){
+        std::cerr << "Tamanho de arquivo retornado diferente do anunciado!\n";
+        return;
     }
 
     std::cout << "Arquivo salvo com sucesso em " << file_path << "!" << '\n';
