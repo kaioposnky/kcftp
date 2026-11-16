@@ -40,6 +40,8 @@ std::optional<Packet> SyncService::processRequest(const Packet& request) {
     if (!state.is_session_active()) { //inicia sessão
         closed_client.reset();
         closed_sequence.reset();
+        // Cada sessão começa na raiz, sem alterar o diretório em retransmissões
+        state.set_current_path(state.get_root_path());
         state.start_session(sender);
     }
 

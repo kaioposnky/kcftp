@@ -66,6 +66,8 @@ O cliente recebe o nome da interface como argumento e busca um servidor por `SYN
 Ao sair normalmente do terminal, o cliente envia `CLOSE` e aguarda `CLOSED`, com até três tentativas. Sem confirmação, informa a falha; uma queda abrupta ainda pode deixar o servidor ocupado. A descoberta, o `CD` e o encerramento foram verificados com interfaces virtuais; o teste com placas físicas permanece pendente.
 
 O servidor mostra o MAC do cliente quando aceita ou encerra uma sessão; retransmissões do mesmo pedido não geram nova mensagem.
+Cada nova sessão começa no diretório raiz remoto `~/kcftp`; retransmissões de sincronização não alteram o diretório atual.
+
 O dispatcher também mostra o tipo e a sequência de cada comando aceito da sessão e, quando há resposta direta, informa seu tipo e se o envio teve sucesso. A transmissão de `LS` não é uma resposta direta nesse dispatcher.
 
 Se mais de um servidor aceitar o broadcast, o cliente escolhe o primeiro, mas os demais ainda podem ficar reservados. A liberação dessas reservas depende de uma decisão de protocolo.
