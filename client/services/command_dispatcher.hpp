@@ -80,7 +80,8 @@ class CommandDispatcher {
     };
 
     // Espera o próximo pacote do servidor da sessão; pacote corrompido volta como InvalidPacket
-    PacketReceiveResult waitServerPacket(const Addresses& addresses);
+    PacketReceiveResult waitServerPacket(const Addresses& addresses,
+                                        std::size_t timeout_multiplier);
     // Envia o pedido e reenvia se a resposta não vier ou vier inválida
     PacketReceiveResult waitAndRetransmitPacket(const Packet& request);
     // Valida e confirma um pacote recebido do servidor

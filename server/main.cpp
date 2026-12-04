@@ -34,7 +34,8 @@ int main(int argc, char* argv[]) {
         kcftp::PacketFactory factory(state);
         kcftp::SyncService sync(state, factory);
         kcftp::NetworkService network(socket, codec);
-        kcftp::StopAndWaitSender sender(network, 3);
+        // A 4ª tentativa (48 s após a primeira) cobre a retirada e recolocação do cabo no GET
+        kcftp::StopAndWaitSender sender(network, 4);
         kcftp::FileManagerService file_manager(&state);
         file_manager.initialize(); // Inicializa a pasta do kcftp
         kcftp::CommandService commands(file_manager, factory, sender, network);

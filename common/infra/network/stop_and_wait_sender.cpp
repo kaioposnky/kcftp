@@ -19,6 +19,11 @@ NetworkSendResponse StopAndWaitSender::sendAndWaitResponse(const Packet& packet)
 
         // Envia o frame (pacote) usando o socket
         const auto send = network.sendPacket(packet);
+        // Timeout no envio costuma ser a interface momentaneamente fora do ar
+        // (cabo desconectado). Não aborta: tenta de novo até esgotar as tentativas.
+        if (send == PacketIoStatus::Timeout){
+            continue;
+        }
         if (send != PacketIoStatus::Ok){
             return { NetworkSendStatus::SocketError, 0, "Frame send failed or was incomplete" };
         }

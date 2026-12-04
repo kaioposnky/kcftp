@@ -19,8 +19,12 @@ namespace {
 
 // Teto da listagem juntada no cliente
 constexpr std::size_t MAX_LISTING_SIZE = 1024 * 1024;
-// O servidor tenta 3 vezes, então a espera por um pacote cobre a retransmissão dele
+// Reenvios do cliente quando a resposta não chega; também é o multiplicador
+// de espera padrão por um pacote fora do GET (3*timeout).
 constexpr std::size_t MAX_RECEIVE_ATTEMPTS = 3;
+// O servidor retransmite em 1*timeout, 3*timeout e 6*timeout; a última tentativa
+// sai em 6*timeout. Durante o GET, o cliente espera 7*timeout para não desistir antes dela.
+constexpr std::size_t GET_TRANSFER_TIMEOUT_MULTIPLIER = 7;
 
 }  // namespace
 
@@ -42,8 +46,9 @@ NetworkSendResponse CommandDispatcher::changeDirectory(const std::string& path) 
     return sender.sendAndWaitResponse(cd_request);
 }
 
-PacketReceiveResult CommandDispatcher::waitServerPacket(const Addresses& addresses) {
-    TimeoutService timeout{std::chrono::milliseconds(network.getTimeoutMs() * MAX_RECEIVE_ATTEMPTS)};
+PacketReceiveResult CommandDispatcher::waitServerPacket(const Addresses& addresses,
+                                                        std::size_t timeout_multiplier) {
+    TimeoutService timeout{std::chrono::milliseconds(network.getTimeoutMs() * timeout_multiplier)};
     while (!timeout.expired()) {
         const auto remaining = timeout.remainingMilliseconds();
         // Receber com 0 usaria o timeout padrão do socket
@@ -68,7 +73,7 @@ PacketReceiveResult CommandDispatcher::waitAndRetransmitPacket(const Packet& req
         if (network.sendPacket(request) != PacketIoStatus::Ok) {
             return {PacketIoStatus::SocketError, std::nullopt, 0};
         }
-        const auto received = waitServerPacket(request.getAddresses());
+        const auto received = waitServerPacket(request.getAddresses(), MAX_RECEIVE_ATTEMPTS);
         // Se a resposta chegou, devolve sem retransmitir
         if (received.status == PacketIoStatus::Ok) return received;
         // Erro de socket não adianta retransmitir
@@ -90,9 +95,10 @@ PacketResult CommandDispatcher::handleSendPacket(const Addresses& addresses, con
         const Packet response = last_packet_type == PacketType::START_TRANSMISSION
                                     ? factory.criarOK(last_sequence)
                                     : factory.criarACK(last_sequence);
-        if (network.sendPacket(response) != PacketIoStatus::Ok) {
-            return PacketResult::SocketError;
-        }
+        const auto ack_status = network.sendPacket(response);
+        // Sem ACK confirmado, o servidor retransmite de novo quando a interface voltar
+        if (ack_status == PacketIoStatus::Timeout) return PacketResult::Ignored;
+        if (ack_status != PacketIoStatus::Ok) return PacketResult::SocketError;
         return PacketResult::Ignored;
     }
     // Sequência errada, ignora e espera o próximo pacote
@@ -105,18 +111,20 @@ PacketResult CommandDispatcher::handleSendPacket(const Addresses& addresses, con
         return PacketResult::Ignored;
     }
     if (packet.getType() == PacketType::DATA) {
-        if (network.sendPacket(factory.criarACK(packet.getSequence())) != PacketIoStatus::Ok) {
-            return PacketResult::SocketError;
-        }
+        const auto ack_status = network.sendPacket(factory.criarACK(packet.getSequence()));
+        // Se o ACK não saiu porque a interface caiu, espera a retransmissão do DATA
+        if (ack_status == PacketIoStatus::Timeout) return PacketResult::Ignored;
+        if (ack_status != PacketIoStatus::Ok) return PacketResult::SocketError;
         last_sequence = packet.getSequence();
         last_packet_type = PacketType::DATA;
         return PacketResult::Data;
     }
     // END_TRANSMISSION
     if (ack_end) {
-        if (network.sendPacket(factory.criarACK(packet.getSequence())) != PacketIoStatus::Ok) {
-            return PacketResult::SocketError;
-        }
+        const auto ack_status = network.sendPacket(factory.criarACK(packet.getSequence()));
+        // Mesmo caso do DATA: o servidor retransmite o END quando a interface voltar
+        if (ack_status == PacketIoStatus::Timeout) return PacketResult::Ignored;
+        if (ack_status != PacketIoStatus::Ok) return PacketResult::SocketError;
     }
     last_sequence = packet.getSequence();
     last_packet_type = PacketType::END_TRANSMISSION;
@@ -198,7 +206,9 @@ DownloadStartResult CommandDispatcher::startFileDownload(const std::string& file
     const Packet& ok = factory.criarOK(response.packet->getSequence());
     const auto& ok_result = network.sendPacket(ok);
 
-    if (ok_result != PacketIoStatus::Ok) {
+    // Se o OK se perder, o servidor retransmite o START e o cliente confirma
+    // de novo no laço de dados. Só erro de socket encerra aqui.
+    if (ok_result != PacketIoStatus::Ok && ok_result != PacketIoStatus::Timeout) {
         return {NetworkSendStatus::SocketError, 0, 0, "Falha ao enviar OK!"};
     }
 
@@ -215,7 +225,8 @@ DownloadChunkResult CommandDispatcher::downloadFileChunk(std::vector<std::byte>&
 
     // Loop para ler N pacotes de salvar no buffer
     while (true) {
-        const auto response = waitServerPacket(addresses);
+        // A espera cobre as tentativas progressivas do servidor durante a queda do cabo
+        const auto response = waitServerPacket(addresses, GET_TRANSFER_TIMEOUT_MULTIPLIER);
 
         if (response.status == PacketIoStatus::Timeout) {
             return {NetworkSendStatus::Timeout, bytes_read, last_sequence, i, "Tempo expirado ao obter dados!"};
@@ -275,7 +286,7 @@ ListDirectoryResult CommandDispatcher::receiveData2(const Packet& request, const
     // Loop para receber os dados
     while (true) {
         // Ler os dados retornados
-        const auto response = waitServerPacket(request.getAddresses());
+        const auto response = waitServerPacket(request.getAddresses(), MAX_RECEIVE_ATTEMPTS);
 
         if (response.status == PacketIoStatus::Timeout) {
             return {NetworkSendStatus::Timeout, "", "Tempo expirado ao obter dados!"};
